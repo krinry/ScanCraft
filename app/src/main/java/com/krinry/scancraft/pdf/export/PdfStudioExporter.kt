@@ -63,7 +63,10 @@ object PdfStudioExporter {
             for (page in pages) {
                 val file = listOf(File(page.processedImagePath), File(page.originalImagePath))
                     .firstOrNull { it.isFile && it.length() > 0 } ?: continue
-                val baseBmp = decodeExportBitmap(file) ?: continue
+                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                BitmapFactory.decodeFile(file.absolutePath, bounds)
+                if (bounds.outWidth <= 0 || bounds.outHeight <= 0) continue
+                val baseBmp = decodeExportBitmap(file, bounds) ?: continue
                 var renderBmp: Bitmap = baseBmp
                 try {
                     val annotations = pageAnnotationsMap[page.id]
@@ -75,7 +78,7 @@ object PdfStudioExporter {
                     val quality = config.quality.jpegQuality.coerceIn(20, 100)
                     val imageWidth = renderBmp.width.toFloat()
                     val imageHeight = renderBmp.height.toFloat()
-                    val pageRect = config.pageSize.rectangle ?: PDRectangle(imageWidth, imageHeight)
+                    val pageRect = config.pageSize.rectangle ?: PDRectangle(bounds.outWidth.toFloat(), bounds.outHeight.toFloat())
                     val pdfPage = PDPage(pageRect)
                     pdf.addPage(pdfPage)
                     addedCount++
@@ -138,11 +141,8 @@ object PdfStudioExporter {
         }
     }
 
-    private fun decodeExportBitmap(file: File): Bitmap? {
+    private fun decodeExportBitmap(file: File, bounds: BitmapFactory.Options): Bitmap? {
         val maxDimension = 4096
-        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        BitmapFactory.decodeFile(file.absolutePath, bounds)
-        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
         var sample = 1
         while (maxOf(bounds.outWidth, bounds.outHeight) / sample > maxDimension) sample *= 2
         return BitmapFactory.decodeFile(file.absolutePath, BitmapFactory.Options().apply {

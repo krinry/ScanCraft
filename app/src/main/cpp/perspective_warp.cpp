@@ -9,6 +9,7 @@
 #include <queue>
 #include <algorithm>
 #include <cmath>
+#include <exception>
 
 namespace {
 
@@ -19,8 +20,20 @@ public:
         const unsigned int cores = std::thread::hardware_concurrency();
         const unsigned int count = std::max(1u, std::min(3u, cores > 1 ? cores - 1 : 1u));
         workers_.reserve(count);
-        for (unsigned int i = 0; i < count; ++i) {
-            workers_.emplace_back([this] { workerLoop(); });
+        try {
+            for (unsigned int i = 0; i < count; ++i) {
+                workers_.emplace_back([this] { workerLoop(); });
+            }
+        } catch (...) {
+            {
+                std::lock_guard<std::mutex> lock(mutex_);
+                stopping_ = true;
+            }
+            ready_.notify_all();
+            for (auto& worker : workers_) {
+                if (worker.joinable()) worker.join();
+            }
+            throw;
         }
     }
 
@@ -202,20 +215,30 @@ static void warpRowRange(
     }
 }
 
-void warpPerspectiveNative(
+bool warpPerspectiveNative(
     const uint32_t* srcPixels, int srcW, int srcH,
     uint32_t* dstPixels, int dstW, int dstH,
     const Quad& quad
 ) {
-    if (!srcPixels || !dstPixels || dstW <= 0 || dstH <= 0 || srcW <= 0 || srcH <= 0) return;
+    if (!srcPixels || !dstPixels || dstW <= 0 || dstH <= 0 || srcW <= 0 || srcH <= 0) return false;
+    const Point2D corners[] = {quad.tl, quad.tr, quad.br, quad.bl};
+    double twiceArea = 0.0;
+    for (int i = 0; i < 4; ++i) {
+        const Point2D& current = corners[i];
+        const Point2D& next = corners[(i + 1) % 4];
+        if (!std::isfinite(current.x) || !std::isfinite(current.y)) return false;
+        twiceArea += static_cast<double>(current.x) * next.y -
+                     static_cast<double>(current.y) * next.x;
+    }
+    if (std::abs(twiceArea) < 1e-6) return false;
 
     double H[3][3];
-    if (!computeHomography(dstW, dstH, quad, H)) return;
+    if (!computeHomography(dstW, dstH, quad, H)) return false;
 
     const int64_t pixelCount = static_cast<int64_t>(dstW) * dstH;
     if (pixelCount < 1'500'000 || dstH < 120) {
         warpRowRange(srcPixels, srcW, srcH, dstPixels, dstW, dstH, H, 0, dstH);
-        return;
+        return true;
     }
 
     RowWorkerPool& pool = rowWorkerPool();
@@ -223,18 +246,35 @@ void warpPerspectiveNative(
         std::min<size_t>(pool.workerCount(), static_cast<size_t>(dstH)));
     if (taskCount <= 1) {
         warpRowRange(srcPixels, srcW, srcH, dstPixels, dstW, dstH, H, 0, dstH);
-        return;
+        return true;
     }
 
     std::vector<std::future<void>> jobs;
     jobs.reserve(taskCount);
     const int rowsPerTask = dstH / static_cast<int>(taskCount);
+    std::exception_ptr failure;
     for (unsigned int task = 0; task < taskCount; ++task) {
         const int startY = static_cast<int>(task) * rowsPerTask;
         const int endY = task == taskCount - 1 ? dstH : startY + rowsPerTask;
-        jobs.emplace_back(pool.submit([=] {
-            warpRowRange(srcPixels, srcW, srcH, dstPixels, dstW, dstH, H, startY, endY);
-        }));
+        try {
+            jobs.emplace_back(pool.submit([=] {
+                warpRowRange(srcPixels, srcW, srcH, dstPixels, dstW, dstH, H, startY, endY);
+            }));
+        } catch (...) {
+            failure = std::current_exception();
+            break;
+        }
     }
-    for (auto& job : jobs) job.get();
+
+    // Always join every accepted row task before returning or unwinding: each one borrows
+    // the caller-owned bitmap buffers and homography stack storage.
+    for (auto& job : jobs) {
+        try {
+            job.get();
+        } catch (...) {
+            if (!failure) failure = std::current_exception();
+        }
+    }
+    if (failure) std::rethrow_exception(failure);
+    return jobs.size() == taskCount;
 }

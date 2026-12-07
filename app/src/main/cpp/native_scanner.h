@@ -35,7 +35,7 @@ Point2D snapPointToNearestEdge(
     float searchRadius,
     bool& outSnapped
 );
-void warpPerspectiveNative(
+bool warpPerspectiveNative(
     const uint32_t* srcPixels, int srcW, int srcH,
     uint32_t* dstPixels, int dstW, int dstH,
     const Quad& quad

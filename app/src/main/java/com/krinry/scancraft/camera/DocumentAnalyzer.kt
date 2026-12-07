@@ -13,7 +13,7 @@ import java.nio.ByteBuffer
  * - Uses persistent reusable byte arrays to completely eliminate GC allocation churn
  *   (prevents ~40-80 MB/sec garbage generation on 1080p preview stream).
  * - Fast rotation directly into pre-allocated memory buffer.
- * - Limits expensive document analysis to approximately 25 frames per second; camera preview rendering remains independent.
+ * - Caps document analysis at 25 frames per second; this is an upper limit, not a measured throughput. Camera preview rendering remains independent.
  */
 class DocumentAnalyzer(
     private val onDocumentDetected: (DocumentQuadrilateral, Int, Int) -> Unit
@@ -38,7 +38,7 @@ class DocumentAnalyzer(
 
     override fun analyze(image: ImageProxy) {
         try {
-            // CameraX timestamps are monotonic nanoseconds; throttle to a measured 25 Hz.
+            // CameraX timestamps are monotonic nanoseconds; cap analysis at 25 Hz (not a measured rate).
             val currentTimestamp = image.imageInfo.timestamp
             if (lastAnalyzedTimestamp != 0L && currentTimestamp - lastAnalyzedTimestamp < 40_000_000L) return
             lastAnalyzedTimestamp = currentTimestamp

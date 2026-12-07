@@ -48,12 +48,15 @@ object PdfGenerator {
             for (page in pages) {
                 val imageFile = listOf(File(page.processedImagePath), File(page.originalImagePath))
                     .firstOrNull { it.isFile && it.length() > 0 } ?: continue
-                val bitmap = decodePdfBitmap(imageFile) ?: continue
+                val sourceBounds = readPdfImageBounds(imageFile) ?: continue
+                val bitmap = decodePdfBitmap(imageFile, sourceBounds) ?: continue
                 try {
                     val quality = options.quality.jpegQuality.coerceIn(20, 100)
                     val imageWidth = bitmap.width.toFloat()
                     val imageHeight = bitmap.height.toFloat()
-                    val pageRect = options.pageSize.rectangle ?: PDRectangle(imageWidth, imageHeight)
+                    val pageRect = options.pageSize.rectangle ?: PDRectangle(
+                        sourceBounds.outWidth.toFloat(), sourceBounds.outHeight.toFloat()
+                    )
                     val pdfPage = PDPage(pageRect)
                     pdf.addPage(pdfPage)
                     addedPages++
@@ -123,10 +126,13 @@ object PdfGenerator {
         }
     }
 
-    private fun decodePdfBitmap(file: File): Bitmap? {
+    private fun readPdfImageBounds(file: File): BitmapFactory.Options? {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeFile(file.absolutePath, bounds)
-        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+        return bounds.takeIf { it.outWidth > 0 && it.outHeight > 0 }
+    }
+
+    private fun decodePdfBitmap(file: File, bounds: BitmapFactory.Options): Bitmap? {
         var sample = 1
         while (max(bounds.outWidth, bounds.outHeight) / sample > MAX_PDF_IMAGE_DIMENSION) sample *= 2
         return BitmapFactory.decodeFile(
@@ -145,12 +151,13 @@ object PdfGenerator {
             for (page in pages) {
                 val imageFile = listOf(File(page.processedImagePath), File(page.originalImagePath))
                     .firstOrNull { it.isFile && it.length() > 0 } ?: continue
-                val bitmap = decodePdfBitmap(imageFile) ?: continue
+                val sourceBounds = readPdfImageBounds(imageFile) ?: continue
+                val bitmap = decodePdfBitmap(imageFile, sourceBounds) ?: continue
                 try {
                     val pageWidth = if (options.pageSize == PdfPageSize.LETTER) 612 else 595
                     val pageHeight = if (options.pageSize == PdfPageSize.LETTER) 792 else 842
-                    val targetWidth = if (options.pageSize == PdfPageSize.FIT_IMAGE) bitmap.width else pageWidth
-                    val targetHeight = if (options.pageSize == PdfPageSize.FIT_IMAGE) bitmap.height else pageHeight
+                    val targetWidth = if (options.pageSize == PdfPageSize.FIT_IMAGE) sourceBounds.outWidth else pageWidth
+                    val targetHeight = if (options.pageSize == PdfPageSize.FIT_IMAGE) sourceBounds.outHeight else pageHeight
                     val pageInfo = PdfDocument.PageInfo.Builder(targetWidth, targetHeight, pageNumber++).create()
                     val pdfPage = pdf.startPage(pageInfo)
                     val canvas: Canvas = pdfPage.canvas

@@ -20,6 +20,7 @@ import com.krinry.scancraft.ui.camera.BatchCaptureItem
 import java.io.File
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.max
+import kotlin.math.sqrt
 
 /**
  * High-performance deferred background processing pipeline for Batch Burst captures.
@@ -47,7 +48,9 @@ class BatchWarpProcessor(
         val completedCount = AtomicInteger(0)
         val memoryClassMb = (context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager)
             ?.memoryClass ?: 256
-        val semaphore = Semaphore(if (memoryClassMb >= 256) 2 else 1)
+        val processingConcurrency = if (memoryClassMb >= 256) 2 else 1
+        val maxPixelsPerItem = if (processingConcurrency == 2) 4_000_000L else 8_000_000L
+        val semaphore = Semaphore(processingConcurrency)
         val ocrSemaphore = Semaphore(1)
 
         val docId = if (targetDocId <= 0L) {
@@ -70,7 +73,8 @@ class BatchWarpProcessor(
                             item = item,
                             enhanceMode = effectiveMode,
                             brightness = itemBrightness,
-                            contrast = itemContrast
+                            contrast = itemContrast,
+                            maxPixels = maxPixelsPerItem
                         )
                     }
                     // OCR reads the persisted file, so it cannot race bitmap recycling and does not
@@ -96,13 +100,15 @@ class BatchWarpProcessor(
         item: BatchCaptureItem,
         enhanceMode: EnhanceMode,
         brightness: Int = 0,
-        contrast: Int = 0
+        contrast: Int = 0,
+        maxPixels: Long
     ): Page? = withContext(Dispatchers.Default) {
         val file = File(item.rawFilePath)
         if (!file.exists()) return@withContext null
 
         var rawForCleanup: Bitmap? = null
         var warpedForCleanup: Bitmap? = null
+        var saveSucceeded = false
         try {
             val boundsOpts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             BitmapFactory.decodeFile(file.absolutePath, boundsOpts)
@@ -110,10 +116,9 @@ class BatchWarpProcessor(
             val rawH = boundsOpts.outHeight
             if (rawW <= 0 || rawH <= 0) return@withContext null
 
-            // Bound peak decode memory by pixel count without treating portrait/landscape differently.
-            val maxDecodePixels = 32_000_000L
+            // Limit decoded and rotated bitmap sizes to a per-item share of the batch memory budget.
             var sampleSize = 1
-            while (rawW.toLong() * rawH / (sampleSize.toLong() * sampleSize) > maxDecodePixels) {
+            while (rawW.toLong() * rawH / (sampleSize.toLong() * sampleSize) > maxPixels) {
                 sampleSize *= 2
             }
             val decodeOpts = BitmapFactory.Options().apply {
@@ -155,8 +160,14 @@ class BatchWarpProcessor(
             val botW = quad.bottomLeft.distanceTo(quad.bottomRight)
             val leftH = quad.topLeft.distanceTo(quad.bottomLeft)
             val rightH = quad.topRight.distanceTo(quad.bottomRight)
-            val targetW = max(topW, botW).toInt().coerceAtLeast(300)
-            val targetH = max(leftH, rightH).toInt().coerceAtLeast(400)
+            var targetW = max(topW, botW).toInt().coerceAtLeast(300)
+            var targetH = max(leftH, rightH).toInt().coerceAtLeast(400)
+            val targetPixels = targetW.toDouble() * targetH
+            if (targetPixels > maxPixels) {
+                val scale = sqrt(maxPixels / targetPixels)
+                targetW = (targetW * scale).toInt().coerceAtLeast(1)
+                targetH = (targetH * scale).toInt().coerceAtLeast(1)
+            }
 
             val warpedBmp = NativeScannerEngine.warpDocument(rawBmp, quad, targetW, targetH)
             warpedForCleanup = warpedBmp
@@ -172,12 +183,12 @@ class BatchWarpProcessor(
                 cropBorderJson = quad.toFloatArray().joinToString(","),
                 enhanceModeId = enhanceMode.id
             )
-
+            saveSucceeded = true
             savedPage
         } finally {
             warpedForCleanup?.let { if (!it.isRecycled) it.recycle() }
             rawForCleanup?.let { if (!it.isRecycled) it.recycle() }
-            runCatching { file.delete() }
+            if (saveSucceeded) runCatching { file.delete() }
         }
     }
 

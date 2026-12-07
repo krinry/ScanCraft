@@ -2,6 +2,7 @@
 
 #include <cstring>
 #include <limits>
+#include <cmath>
 
 namespace {
 
@@ -127,28 +128,55 @@ Java_com_krinry_scancraft_cv_NativeScannerEngine_detectBounds(
 JNIEXPORT void JNICALL
 Java_com_krinry_scancraft_cv_NativeScannerEngine_warpPerspective(
     JNIEnv* env, jobject, jobject srcBitmap, jobject dstBitmap, jfloatArray quadPoints) {
-    if (quadPoints == nullptr || env->GetArrayLength(quadPoints) < 8) return;
-
-    BitmapPixels src(env, srcBitmap, false);
-    BitmapPixels dst(env, dstBitmap, true);
-    if (!src || !dst) return;
-
-    jfloat pts[8];
-    env->GetFloatArrayRegion(quadPoints, 0, 8, pts);
-    if (env->ExceptionCheck()) return;
-
-    const Quad quad = {
-        {pts[0], pts[1]}, {pts[2], pts[3]},
-        {pts[4], pts[5]}, {pts[6], pts[7]}
+    auto throwRuntime = [env](const char* message) {
+        jclass exceptionClass = env->FindClass("java/lang/RuntimeException");
+        if (exceptionClass != nullptr) env->ThrowNew(exceptionClass, message);
     };
-    try {
-        warpPerspectiveNative(src.pixels(), static_cast<int>(src.info().width),
-                              static_cast<int>(src.info().height), dst.pixels(),
-                              static_cast<int>(dst.info().width),
-                              static_cast<int>(dst.info().height), quad);
-    } catch (...) {
-        // Leave the caller's destination unchanged if native allocation fails.
+
+    if (srcBitmap == nullptr || dstBitmap == nullptr || quadPoints == nullptr ||
+        env->GetArrayLength(quadPoints) < 8) {
+        throwRuntime("Invalid bitmap or quadrilateral passed to native warp");
+        return;
     }
+
+    const char* failure = nullptr;
+    try {
+        {
+            BitmapPixels src(env, srcBitmap, false);
+            BitmapPixels dst(env, dstBitmap, true);
+            if (!src || !dst) {
+                failure = "Unable to access native warp bitmap pixels";
+            } else {
+                jfloat pts[8];
+                env->GetFloatArrayRegion(quadPoints, 0, 8, pts);
+                if (env->ExceptionCheck()) return;
+                bool validQuad = true;
+                for (float point : pts) validQuad = validQuad && std::isfinite(point);
+                if (!validQuad) {
+                    failure = "Native warp quadrilateral contains non-finite coordinates";
+                } else {
+                    const Quad quad = {
+                        {pts[0], pts[1]}, {pts[2], pts[3]},
+                        {pts[4], pts[5]}, {pts[6], pts[7]}
+                    };
+                    try {
+                        const bool warped = warpPerspectiveNative(
+                            src.pixels(), static_cast<int>(src.info().width),
+                            static_cast<int>(src.info().height), dst.pixels(),
+                            static_cast<int>(dst.info().width),
+                            static_cast<int>(dst.info().height), quad);
+                        if (!warped) failure = "Native perspective warp could not compute a valid transform";
+                    } catch (...) {
+                        failure = "Native perspective warp failed while processing the image";
+                    }
+                }
+            }
+        } // Release all bitmap pixel locks before raising an exception into Java.
+    } catch (...) {
+        failure = "Native perspective warp failed while preparing image buffers";
+    }
+
+    if (failure != nullptr) throwRuntime(failure);
 }
 
 JNIEXPORT void JNICALL

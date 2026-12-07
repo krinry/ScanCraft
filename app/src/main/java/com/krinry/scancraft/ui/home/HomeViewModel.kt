@@ -123,13 +123,12 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
 
-        // Show title matches immediately, then include OCR matches from Room's indexed data flow.
+        // Keep literal title matches visible immediately while adding indexed OCR matches.
         if (query.isNotBlank()) {
             val matchingIds = searchResultIds
-            filtered = if (matchingIds == null) {
-                filtered.filter { it.title.lowercase(Locale.getDefault()).contains(query) }
-            } else {
-                filtered.filter { it.id in matchingIds }
+            filtered = filtered.filter { document ->
+                document.title.lowercase(Locale.getDefault()).contains(query) ||
+                    (matchingIds != null && document.id in matchingIds)
             }
         }
 
@@ -168,12 +167,16 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
         searchResultIds = null
         applyFilterAndSort()
 
-        val normalized = query.trim()
+        val normalized = query.trim().lowercase(Locale.getDefault())
         if (normalized.isBlank()) return
+        val escapedQuery = normalized
+            .replace("\\", "\\\\")
+            .replace("%", "\\%")
+            .replace("_", "\\_")
         searchJob = viewModelScope.launch {
             delay(180)
-            db.documentDao().searchDocuments(normalized).collectLatest { matches ->
-                if (_searchQuery.value.trim() == normalized) {
+            repository.searchDocuments(escapedQuery).collectLatest { matches ->
+                if (_searchQuery.value.trim().lowercase(Locale.getDefault()) == normalized) {
                     searchResultIds = matches.mapTo(mutableSetOf()) { it.id }
                     applyFilterAndSort()
                 }

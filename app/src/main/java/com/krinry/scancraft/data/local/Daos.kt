@@ -29,7 +29,8 @@ interface DocumentDao {
     @Query("""
         SELECT DISTINCT d.* FROM documents d 
         LEFT JOIN pages p ON d.id = p.documentId 
-        WHERE d.title LIKE '%' || :query || '%' OR (p.ocrText IS NOT NULL AND p.ocrText LIKE '%' || :query || '%') 
+        WHERE d.title LIKE '%' || :query || '%' ESCAPE '\' OR
+              (p.ocrText IS NOT NULL AND p.ocrText LIKE '%' || :query || '%' ESCAPE '\')
         ORDER BY d.modifiedTime DESC
     """)
     fun searchDocuments(query: String): Flow<List<Document>>

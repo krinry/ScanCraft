@@ -18,7 +18,7 @@ ScanCraft leverages modern Android architecture (Jetpack Compose, CameraX, Room)
 ### 2.2 Core Differentiators
 1. **100% Local Processing:** Zero network requests required. All scanning, enhancement, and PDF generation occur strictly in-memory and within the app's private sandbox.
 2. **Zero Commercial Bloat:** No ads, no popups, no tracking analytics, no feature paywalls.
-3. **Responsive Native Processing:** Viewfinder document analysis is throttled to approximately 25 frames per second; UI preview rendering is independent. Performance targets must be validated on representative devices.
+3. **Responsive Native Processing:** Viewfinder document analysis is capped at 25 analyses per second; this is a throttle limit, not a measured throughput. UI preview rendering is independent, and actual analysis performance must be benchmarked on representative devices.
 
 ---
 
@@ -79,7 +79,7 @@ ScanCraft leverages modern Android architecture (Jetpack Compose, CameraX, Room)
 ## 4. Non-Functional Requirements (NFR)
 
 * **NFR-1 Security & Privacy:** Zero internet access permissions (`android.permission.INTERNET` is omitted from `AndroidManifest.xml`). Data stored in app-private sandbox.
-* **NFR-2 Latency & Performance:** Viewfinder boundary detection must maintain >= 30 FPS. Native homography warp on 12MP images must complete within <= 150ms on modern ARM64 chipsets.
+* **NFR-2 Latency & Performance:** UI camera preview rendering targets >= 30 FPS; this is distinct from document-boundary analysis, which is capped at 25 analyses per second. Native homography warp on 12MP images has a <= 150ms performance target on modern ARM64 chipsets. These are targets, not verified results; representative-device benchmarking is pending.
 * **NFR-3 Memory Safety:** Proactive bitmap recycling, downsampled preview buffers, and background coroutine offloading to eliminate `OutOfMemoryError`.
 * **NFR-4 Android OS Compatibility:** Supports Android 8.0 (API level 26) through Android 15+ (API level 35).
 * **NFR-5 Accessibility & Theme:** Full compliance with Material Design 3, dynamic Edge-to-Edge window insets, AMOLED Dark Theme (`#000000`), and Clean Paper Light Theme (`#F8F9FA`).

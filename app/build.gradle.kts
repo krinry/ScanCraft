@@ -5,6 +5,16 @@ plugins {
     id("kotlin-parcelize")
 }
 
+val releaseKeystorePath = System.getenv("KEYSTORE_FILE")
+val releaseKeystore = if (!releaseKeystorePath.isNullOrBlank()) file(releaseKeystorePath) else rootProject.file("release.keystore")
+val releaseStorePassword = System.getenv("KEYSTORE_PASSWORD")
+val releaseKeyAlias = System.getenv("KEY_ALIAS")
+val releaseKeyPassword = System.getenv("KEY_PASSWORD")
+val releaseSigningConfigured = releaseKeystore.isFile &&
+    !releaseStorePassword.isNullOrBlank() &&
+    !releaseKeyAlias.isNullOrBlank() &&
+    !releaseKeyPassword.isNullOrBlank()
+
 android {
     namespace = "com.krinry.scancraft"
     compileSdk = 35
@@ -40,20 +50,6 @@ android {
             include("arm64-v8a", "armeabi-v7a", "x86_64")
             isUniversalApk = true
         }
-    }
-
-    val releaseKeystorePath = System.getenv("KEYSTORE_FILE")
-    val releaseKeystore = if (!releaseKeystorePath.isNullOrBlank()) file(releaseKeystorePath) else rootProject.file("release.keystore")
-    val releaseStorePassword = System.getenv("KEYSTORE_PASSWORD")
-    val releaseKeyAlias = System.getenv("KEY_ALIAS")
-    val releaseKeyPassword = System.getenv("KEY_PASSWORD")
-    val releaseSigningConfigured = releaseKeystore.isFile &&
-        !releaseStorePassword.isNullOrBlank() &&
-        !releaseKeyAlias.isNullOrBlank() &&
-        !releaseKeyPassword.isNullOrBlank()
-    val releaseTaskRequested = gradle.startParameter.taskNames.any { it.contains("Release", ignoreCase = true) }
-    if (releaseTaskRequested && !releaseSigningConfigured) {
-        throw GradleException("Release builds require a release keystore and KEYSTORE_FILE, KEYSTORE_PASSWORD, KEY_ALIAS, and KEY_PASSWORD.")
     }
 
     signingConfigs {
@@ -126,6 +122,20 @@ android {
     testOptions {
         unitTests {
             isReturnDefaultValues = true
+        }
+    }
+}
+
+// Gate only release artifact tasks at execution time. Non-packaging release tasks such as
+// testReleaseUnitTest and lintRelease remain runnable without production signing secrets.
+tasks.configureEach {
+    if (name.matches(Regex("^(assemble|bundle|package|sign|validateSigning).*Release.*"))) {
+        doFirst {
+            if (!releaseSigningConfigured) {
+                throw GradleException(
+                    "Release artifacts require a release keystore and KEYSTORE_FILE, KEYSTORE_PASSWORD, KEY_ALIAS, and KEY_PASSWORD."
+                )
+            }
         }
     }
 }
