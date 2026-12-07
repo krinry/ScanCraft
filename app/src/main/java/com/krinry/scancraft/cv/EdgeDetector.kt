@@ -52,7 +52,7 @@ object EdgeDetector {
     }
 
     /**
-     * Fast real-time 60fps edge detection on raw CameraX YUV luma plane.
+     * Real-time edge detection on the raw CameraX YUV luma plane; camera analysis is throttled separately.
      */
     fun detectInYuv(yuvData: ByteArray, width: Int, height: Int): DocumentQuadrilateral {
         val fallback = DocumentQuadrilateral.defaultForDimensions(width.toFloat(), height.toFloat())

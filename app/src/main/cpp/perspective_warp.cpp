@@ -1,8 +1,79 @@
 #include "native_scanner.h"
 #include <thread>
 #include <vector>
+#include <cstdint>
+#include <condition_variable>
+#include <functional>
+#include <future>
+#include <mutex>
+#include <queue>
 #include <algorithm>
 #include <cmath>
+
+namespace {
+
+// A shared, bounded pool avoids constructing up to eight native threads for every page.
+class RowWorkerPool {
+public:
+    RowWorkerPool() {
+        const unsigned int cores = std::thread::hardware_concurrency();
+        const unsigned int count = std::max(1u, std::min(3u, cores > 1 ? cores - 1 : 1u));
+        workers_.reserve(count);
+        for (unsigned int i = 0; i < count; ++i) {
+            workers_.emplace_back([this] { workerLoop(); });
+        }
+    }
+
+    ~RowWorkerPool() {
+        {
+            std::lock_guard<std::mutex> lock(mutex_);
+            stopping_ = true;
+        }
+        ready_.notify_all();
+        for (auto& worker : workers_) if (worker.joinable()) worker.join();
+    }
+
+    size_t workerCount() const { return workers_.size(); }
+
+    std::future<void> submit(std::function<void()> job) {
+        auto task = std::make_shared<std::packaged_task<void()>>(std::move(job));
+        auto result = task->get_future();
+        {
+            std::lock_guard<std::mutex> lock(mutex_);
+            jobs_.emplace([task] { (*task)(); });
+        }
+        ready_.notify_one();
+        return result;
+    }
+
+private:
+    void workerLoop() {
+        while (true) {
+            std::function<void()> job;
+            {
+                std::unique_lock<std::mutex> lock(mutex_);
+                ready_.wait(lock, [this] { return stopping_ || !jobs_.empty(); });
+                if (stopping_ && jobs_.empty()) return;
+                job = std::move(jobs_.front());
+                jobs_.pop();
+            }
+            job();
+        }
+    }
+
+    std::vector<std::thread> workers_;
+    std::queue<std::function<void()>> jobs_;
+    std::mutex mutex_;
+    std::condition_variable ready_;
+    bool stopping_ = false;
+};
+
+RowWorkerPool& rowWorkerPool() {
+    static RowWorkerPool pool;
+    return pool;
+}
+
+} // namespace
 
 // Invert 3x3 matrix
 static bool invert3x3(const double A[3][3], double inv[3][3]) {
@@ -141,39 +212,29 @@ void warpPerspectiveNative(
     double H[3][3];
     if (!computeHomography(dstW, dstH, quad, H)) return;
 
-    unsigned int numThreads = std::thread::hardware_concurrency();
-    if (numThreads == 0) numThreads = 4;
-    numThreads = std::min(numThreads, 8u);
-
-    // Single-threaded path for small images to avoid thread creation overhead
-    if (dstH < 120 || numThreads <= 1) {
+    const int64_t pixelCount = static_cast<int64_t>(dstW) * dstH;
+    if (pixelCount < 1'500'000 || dstH < 120) {
         warpRowRange(srcPixels, srcW, srcH, dstPixels, dstW, dstH, H, 0, dstH);
         return;
     }
 
-    std::vector<std::thread> workers;
-    workers.reserve(numThreads);
-    int rowsPerThread = dstH / numThreads;
-    unsigned int started = 0;
-
-    try {
-        for (unsigned int t = 0; t < numThreads; ++t) {
-            int startY = t * rowsPerThread;
-            int endY = (t == numThreads - 1) ? dstH : startY + rowsPerThread;
-            workers.emplace_back(warpRowRange, srcPixels, srcW, srcH, dstPixels, dstW, dstH, H, startY, endY);
-            started++;
-        }
-    } catch (...) {
-        // Fallback: execute any remaining unstarted rows on the calling thread
-        int remainingStart = started * rowsPerThread;
-        if (remainingStart < dstH) {
-            warpRowRange(srcPixels, srcW, srcH, dstPixels, dstW, dstH, H, remainingStart, dstH);
-        }
+    RowWorkerPool& pool = rowWorkerPool();
+    const unsigned int taskCount = static_cast<unsigned int>(
+        std::min<size_t>(pool.workerCount(), static_cast<size_t>(dstH)));
+    if (taskCount <= 1) {
+        warpRowRange(srcPixels, srcW, srcH, dstPixels, dstW, dstH, H, 0, dstH);
+        return;
     }
 
-    for (auto& worker : workers) {
-        if (worker.joinable()) {
-            worker.join();
-        }
+    std::vector<std::future<void>> jobs;
+    jobs.reserve(taskCount);
+    const int rowsPerTask = dstH / static_cast<int>(taskCount);
+    for (unsigned int task = 0; task < taskCount; ++task) {
+        const int startY = static_cast<int>(task) * rowsPerTask;
+        const int endY = task == taskCount - 1 ? dstH : startY + rowsPerTask;
+        jobs.emplace_back(pool.submit([=] {
+            warpRowRange(srcPixels, srcW, srcH, dstPixels, dstW, dstH, H, startY, endY);
+        }));
     }
+    for (auto& job : jobs) job.get();
 }

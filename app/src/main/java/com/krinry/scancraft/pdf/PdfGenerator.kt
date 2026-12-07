@@ -20,17 +20,13 @@ import com.tom_roush.pdfbox.pdmodel.graphics.image.JPEGFactory
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import com.krinry.scancraft.data.model.Page
-import java.io.ByteArrayOutputStream
 import java.io.File
+import kotlin.math.max
 import kotlin.math.min
 
 object PdfGenerator {
+    private const val MAX_PDF_IMAGE_DIMENSION = 4096
 
-    /**
-     * Generates a multi-page PDF document.
-     * Uses PDFBox with AES 128-bit encryption support, and automatically falls back to
-     * Android's native hardware-accelerated PdfDocument engine if needed.
-     */
     suspend fun generatePdf(
         context: Context,
         pages: List<Page>,
@@ -41,102 +37,80 @@ object PdfGenerator {
             return@withContext Result.failure(IllegalArgumentException("No pages to generate PDF"))
         }
 
+        var document: PDDocument? = null
         try {
-            // Ensure parent directory exists
             outputFile.parentFile?.mkdirs()
-
-            // Try PDFBox engine
-            try {
-                PDFBoxResourceLoader.init(context.applicationContext)
-            } catch (_: Exception) {}
-
-            val document = PDDocument()
+            PDFBoxResourceLoader.init(context.applicationContext)
+            val pdf = PDDocument()
+            document = pdf
             var addedPages = 0
 
             for (page in pages) {
-                val imgFile = listOf(File(page.processedImagePath), File(page.originalImagePath))
-                    .firstOrNull { it.exists() && it.length() > 0 } ?: continue
+                val imageFile = listOf(File(page.processedImagePath), File(page.originalImagePath))
+                    .firstOrNull { it.isFile && it.length() > 0 } ?: continue
+                val bitmap = decodePdfBitmap(imageFile) ?: continue
+                try {
+                    val quality = options.quality.jpegQuality.coerceIn(20, 100)
+                    val imageWidth = bitmap.width.toFloat()
+                    val imageHeight = bitmap.height.toFloat()
+                    val pageRect = options.pageSize.rectangle ?: PDRectangle(imageWidth, imageHeight)
+                    val pdfPage = PDPage(pageRect)
+                    pdf.addPage(pdfPage)
+                    addedPages++
 
-                val originalBitmap = BitmapFactory.decodeFile(imgFile.absolutePath) ?: continue
+                    // JPEGFactory encodes once; avoid a full-size byte array and decoding it back to Bitmap.
+                    val pdfImage = JPEGFactory.createFromImage(pdf, bitmap, quality / 100f)
+                    val margin = if (options.pageSize == PdfPageSize.FIT_IMAGE) 0f else 18f
+                    val availableWidth = pageRect.width - margin * 2
+                    val availableHeight = pageRect.height - margin * 2
+                    val scale = min(availableWidth / imageWidth, availableHeight / imageHeight)
+                    val drawWidth = imageWidth * scale
+                    val drawHeight = imageHeight * scale
+                    val drawX = margin + (availableWidth - drawWidth) / 2f
+                    val drawY = margin + (availableHeight - drawHeight) / 2f
 
-                // Compression based on quality setting
-                val quality = options.quality.jpegQuality.coerceIn(20, 100)
-                val stream = ByteArrayOutputStream()
-                originalBitmap.compress(Bitmap.CompressFormat.JPEG, quality, stream)
-                val compressedBytes = stream.toByteArray()
-                val compressedBitmap = BitmapFactory.decodeByteArray(compressedBytes, 0, compressedBytes.size)
-
-                val imgW = compressedBitmap.width.toFloat()
-                val imgH = compressedBitmap.height.toFloat()
-
-                val pdPageRect = options.pageSize.rectangle ?: PDRectangle(imgW, imgH)
-                val pdPage = PDPage(pdPageRect)
-                document.addPage(pdPage)
-                addedPages++
-
-                val pdImage = JPEGFactory.createFromImage(document, compressedBitmap, quality / 100f)
-
-                val margin = if (options.pageSize == PdfPageSize.FIT_IMAGE) 0f else 18f
-                val availableW = pdPageRect.width - (margin * 2)
-                val availableH = pdPageRect.height - (margin * 2)
-
-                val scale = min(availableW / imgW, availableH / imgH)
-                val drawW = imgW * scale
-                val drawH = imgH * scale
-                val drawX = margin + (availableW - drawW) / 2f
-                val drawY = margin + (availableH - drawH) / 2f
-
-                PDPageContentStream(document, pdPage).use { cs ->
-                    cs.drawImage(pdImage, drawX, drawY, drawW, drawH)
-
-                    // Optional Watermark
-                    val watermark = options.watermarkText ?: page.watermarkText
-                    if (!watermark.isNullOrBlank()) {
-                        try {
-                            cs.beginText()
-                            cs.setFont(PDType1Font.HELVETICA_BOLD, 36f)
-                            cs.setNonStrokingColor(180, 180, 180)
-                            cs.setTextMatrix(
-                                0.707, 0.707, -0.707, 0.707,
-                                (pdPageRect.width * 0.25).toDouble(),
-                                (pdPageRect.height * 0.35).toDouble()
-                            )
-                            cs.showText(watermark)
-                            cs.endText()
-                        } catch (e: Exception) {
-                            e.printStackTrace()
+                    PDPageContentStream(pdf, pdfPage).use { stream ->
+                        stream.drawImage(pdfImage, drawX, drawY, drawWidth, drawHeight)
+                        val watermark = options.watermarkText ?: page.watermarkText
+                        if (!watermark.isNullOrBlank()) {
+                            runCatching {
+                                stream.beginText()
+                                stream.setFont(PDType1Font.HELVETICA_BOLD, 36f)
+                                stream.setNonStrokingColor(180, 180, 180)
+                                stream.setTextMatrix(
+                                    0.707, 0.707, -0.707, 0.707,
+                                    (pageRect.width * 0.25).toDouble(),
+                                    (pageRect.height * 0.35).toDouble()
+                                )
+                                stream.showText(watermark)
+                                stream.endText()
+                            }
                         }
                     }
+                } finally {
+                    if (!bitmap.isRecycled) bitmap.recycle()
                 }
             }
 
-            if (addedPages == 0) {
-                document.close()
-                throw IllegalStateException("All page image files were missing or unreadable")
-            }
-
-            // Optional Password Protection (AES 128-bit)
+            if (addedPages == 0) throw IllegalStateException("All page image files were missing or unreadable")
             if (!options.password.isNullOrBlank()) {
-                val ap = AccessPermission().apply {
+                val permission = AccessPermission().apply {
                     setCanPrint(true)
                     setCanExtractContent(true)
                 }
-                val spp = StandardProtectionPolicy(options.password, options.password, ap)
-                spp.encryptionKeyLength = 128
-                document.protect(spp)
+                val protection = StandardProtectionPolicy(options.password, options.password, permission)
+                protection.encryptionKeyLength = 128
+                pdf.protect(protection)
             }
-
-            document.save(outputFile)
-            document.close()
-
+            pdf.save(outputFile)
+            pdf.close()
+            document = null
             Result.success(outputFile)
-        } catch (e: Exception) {
-            e.printStackTrace()
-            // Fail-closed: If password encryption was requested and failed, never fall back to unencrypted native PDF
+        } catch (error: Exception) {
+            error.printStackTrace()
             if (!options.password.isNullOrBlank()) {
-                Result.failure(IllegalStateException("Failed to generate password-protected PDF: ${e.message}", e))
+                Result.failure(IllegalStateException("Failed to generate password-protected PDF: ${error.message}", error))
             } else {
-                // Robust Native Fallback using Android OS PdfDocument for unencrypted exports
                 try {
                     generateNativePdf(pages, options, outputFile)
                     Result.success(outputFile)
@@ -144,73 +118,76 @@ object PdfGenerator {
                     Result.failure(fallbackError)
                 }
             }
+        } finally {
+            runCatching { document?.close() }
         }
     }
 
-    private fun generateNativePdf(
-        pages: List<Page>,
-        options: PdfExportOptions,
-        outputFile: File
-    ) {
-        val pdfDoc = PdfDocument()
-        var pageNum = 1
+    private fun decodePdfBitmap(file: File): Bitmap? {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(file.absolutePath, bounds)
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+        var sample = 1
+        while (max(bounds.outWidth, bounds.outHeight) / sample > MAX_PDF_IMAGE_DIMENSION) sample *= 2
+        return BitmapFactory.decodeFile(
+            file.absolutePath,
+            BitmapFactory.Options().apply {
+                inSampleSize = sample
+                inPreferredConfig = Bitmap.Config.ARGB_8888
+            }
+        )
+    }
 
-        for (page in pages) {
-            val imgFile = listOf(File(page.processedImagePath), File(page.originalImagePath))
-                .firstOrNull { it.exists() && it.length() > 0 } ?: continue
-            val bmp = BitmapFactory.decodeFile(imgFile.absolutePath) ?: continue
+    private fun generateNativePdf(pages: List<Page>, options: PdfExportOptions, outputFile: File) {
+        val pdf = PdfDocument()
+        try {
+            var pageNumber = 1
+            for (page in pages) {
+                val imageFile = listOf(File(page.processedImagePath), File(page.originalImagePath))
+                    .firstOrNull { it.isFile && it.length() > 0 } ?: continue
+                val bitmap = decodePdfBitmap(imageFile) ?: continue
+                try {
+                    val pageWidth = if (options.pageSize == PdfPageSize.LETTER) 612 else 595
+                    val pageHeight = if (options.pageSize == PdfPageSize.LETTER) 792 else 842
+                    val targetWidth = if (options.pageSize == PdfPageSize.FIT_IMAGE) bitmap.width else pageWidth
+                    val targetHeight = if (options.pageSize == PdfPageSize.FIT_IMAGE) bitmap.height else pageHeight
+                    val pageInfo = PdfDocument.PageInfo.Builder(targetWidth, targetHeight, pageNumber++).create()
+                    val pdfPage = pdf.startPage(pageInfo)
+                    val canvas: Canvas = pdfPage.canvas
+                    val margin = if (options.pageSize == PdfPageSize.FIT_IMAGE) 0f else 18f
+                    val availableWidth = targetWidth - margin * 2
+                    val availableHeight = targetHeight - margin * 2
+                    val scale = min(availableWidth / bitmap.width.toFloat(), availableHeight / bitmap.height.toFloat())
+                    val drawWidth = bitmap.width * scale
+                    val drawHeight = bitmap.height * scale
+                    val drawX = margin + (availableWidth - drawWidth) / 2f
+                    val drawY = margin + (availableHeight - drawHeight) / 2f
+                    canvas.drawBitmap(bitmap, null, RectF(drawX, drawY, drawX + drawWidth, drawY + drawHeight), null)
 
-            // A4 dimensions in PostScript points: 595 x 842 pt
-            val pageW = if (options.pageSize == PdfPageSize.LETTER) 612 else 595
-            val pageH = if (options.pageSize == PdfPageSize.LETTER) 792 else 842
-
-            val targetW = if (options.pageSize == PdfPageSize.FIT_IMAGE) bmp.width else pageW
-            val targetH = if (options.pageSize == PdfPageSize.FIT_IMAGE) bmp.height else pageH
-
-            val pageInfo = PdfDocument.PageInfo.Builder(targetW, targetH, pageNum++).create()
-            val pdfPage = pdfDoc.startPage(pageInfo)
-            val canvas: Canvas = pdfPage.canvas
-
-            val margin = if (options.pageSize == PdfPageSize.FIT_IMAGE) 0f else 18f
-            val availW = targetW - (margin * 2)
-            val availH = targetH - (margin * 2)
-
-            val scale = min(availW / bmp.width.toFloat(), availH / bmp.height.toFloat())
-            val dw = bmp.width * scale
-            val dh = bmp.height * scale
-            val dx = margin + (availW - dw) / 2f
-            val dy = margin + (availH - dh) / 2f
-
-            val dstRect = RectF(dx, dy, dx + dw, dy + dh)
-            canvas.drawBitmap(bmp, null, dstRect, null)
-
-            // Optional watermark
-            val wm = options.watermarkText ?: page.watermarkText
-            if (!wm.isNullOrBlank()) {
-                val paint = Paint().apply {
-                    color = Color.argb(60, 160, 160, 160)
-                    textSize = 42f
-                    isAntiAlias = true
-                    textAlign = Paint.Align.CENTER
+                    val watermark = options.watermarkText ?: page.watermarkText
+                    if (!watermark.isNullOrBlank()) {
+                        val paint = Paint().apply {
+                            color = Color.argb(60, 160, 160, 160)
+                            textSize = 42f
+                            isAntiAlias = true
+                            textAlign = Paint.Align.CENTER
+                        }
+                        canvas.save()
+                        canvas.rotate(-45f, targetWidth / 2f, targetHeight / 2f)
+                        canvas.drawText(watermark, targetWidth / 2f, targetHeight / 2f, paint)
+                        canvas.restore()
+                    }
+                    pdf.finishPage(pdfPage)
+                } finally {
+                    if (!bitmap.isRecycled) bitmap.recycle()
                 }
-                canvas.save()
-                canvas.rotate(-45f, targetW / 2f, targetH / 2f)
-                canvas.drawText(wm, targetW / 2f, targetH / 2f, paint)
-                canvas.restore()
             }
 
-            pdfDoc.finishPage(pdfPage)
-            bmp.recycle()
+            if (pageNumber == 1) throw IllegalStateException("No pages could be rendered to PDF")
+            outputFile.parentFile?.mkdirs()
+            outputFile.outputStream().use { output -> pdf.writeTo(output) }
+        } finally {
+            pdf.close()
         }
-
-        if (pageNum == 1) {
-            pdfDoc.close()
-            throw IllegalStateException("No pages could be rendered to PDF")
-        }
-
-        outputFile.outputStream().use { out ->
-            pdfDoc.writeTo(out)
-        }
-        pdfDoc.close()
     }
 }

@@ -7,6 +7,11 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
@@ -30,6 +35,8 @@ class FilterViewModel(application: Application) : AndroidViewModel(application) 
     private var warpedBaseBitmap: Bitmap? = null
     private var previewBaseBitmap: Bitmap? = null
     private var pipelineJob: Job? = null
+    private var pipelineRevision = 0L
+    private val ocrSemaphore = Semaphore(1)
 
     private val _previewBitmap = MutableStateFlow<Bitmap?>(null)
     val previewBitmap: StateFlow<Bitmap?> = _previewBitmap
@@ -104,65 +111,119 @@ class FilterViewModel(application: Application) : AndroidViewModel(application) 
 
     private fun applyCurrentPipeline() {
         val base = previewBaseBitmap ?: return
+        val modeId = _selectedMode.value.id
+        val brightnessValue = _brightness.value
+        val contrastValue = _contrast.value
+        val revision = ++pipelineRevision
         pipelineJob?.cancel()
         pipelineJob = viewModelScope.launch(Dispatchers.Default) {
+            // Coalesce rapid slider drags before allocating/copying a preview bitmap.
+            delay(70)
+            currentCoroutineContext().ensureActive()
             val copy = base.copy(Bitmap.Config.ARGB_8888, true)
-            NativeScannerEngine.applyEnhancement(copy, _selectedMode.value.id)
-            if (_brightness.value != 0 || _contrast.value != 0) {
-                NativeScannerEngine.adjustBrightnessContrast(copy, _brightness.value, _contrast.value)
+            try {
+                NativeScannerEngine.applyEnhancement(copy, modeId)
+                if (brightnessValue != 0 || contrastValue != 0) {
+                    NativeScannerEngine.adjustBrightnessContrast(copy, brightnessValue, contrastValue)
+                }
+                currentCoroutineContext().ensureActive()
+                if (revision == pipelineRevision) {
+                    _previewBitmap.value = copy
+                } else if (!copy.isRecycled) {
+                    copy.recycle()
+                }
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                if (!copy.isRecycled) copy.recycle()
+                throw cancelled
+            } catch (error: Exception) {
+                if (!copy.isRecycled) copy.recycle()
+                android.util.Log.e("FilterViewModel", "Failed to render filter preview", error)
             }
-            _previewBitmap.value = copy
         }
     }
 
     fun saveDocument(docId: Long, borderStr: String, onComplete: (targetDocId: Long) -> Unit) {
         val fullBase = warpedBaseBitmap ?: return
+        val originalImage = rawBitmap
+        val mode = _selectedMode.value
+        val brightnessValue = _brightness.value
+        val contrastValue = _contrast.value
         _isSaving.value = true
 
         viewModelScope.launch(Dispatchers.IO) {
-            // Apply enhancements to the high-resolution bitmap before saving
-            val finalHighResBmp = fullBase.copy(Bitmap.Config.ARGB_8888, true)
-            NativeScannerEngine.applyEnhancement(finalHighResBmp, _selectedMode.value.id)
-            if (_brightness.value != 0 || _contrast.value != 0) {
-                NativeScannerEngine.adjustBrightnessContrast(finalHighResBmp, _brightness.value, _contrast.value)
-            }
+            var finalBitmap: Bitmap? = null
+            try {
+                val renderedBitmap = fullBase.copy(Bitmap.Config.ARGB_8888, true)
+                finalBitmap = renderedBitmap
+                NativeScannerEngine.applyEnhancement(renderedBitmap, mode.id)
+                if (brightnessValue != 0 || contrastValue != 0) {
+                    NativeScannerEngine.adjustBrightnessContrast(renderedBitmap, brightnessValue, contrastValue)
+                }
 
-            val targetDocId = if (docId <= 0L) {
-                repository.createNewDocument()
-            } else {
-                docId
-            }
+                val targetDocId = if (docId <= 0L) repository.createNewDocument() else docId
+                val savedPage = repository.savePage(
+                    documentId = targetDocId,
+                    processedBitmap = renderedBitmap,
+                    originalBitmap = originalImage,
+                    cropBorderJson = borderStr,
+                    enhanceModeId = mode.id
+                )
+                renderedBitmap.recycle()
+                finalBitmap = null
 
-            val savedPage = repository.savePage(
-                documentId = targetDocId,
-                processedBitmap = finalHighResBmp,
-                originalBitmap = rawBitmap,
-                cropBorderJson = borderStr,
-                enhanceModeId = _selectedMode.value.id
-            )
-
-            // Trigger background OCR if enabled in settings
-            val settings = SettingsManager.getInstance(getApplication())
-            if (settings.autoOcrEnabled.value) {
-                launch {
-                    try {
-                        val ocrResult = OcrEngine.recognizeText(
-                            bitmap = finalHighResBmp,
-                            language = settings.ocrLanguage.value
-                        )
-                        if (ocrResult.isNotBlank()) {
-                            repository.updatePage(savedPage.copy(ocrText = ocrResult))
+                val settings = SettingsManager.getInstance(getApplication())
+                if (settings.autoOcrEnabled.value) {
+                    viewModelScope.launch(Dispatchers.IO) {
+                        ocrSemaphore.withPermit {
+                            val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                            BitmapFactory.decodeFile(savedPage.processedImagePath, options)
+                            if (options.outWidth <= 0 || options.outHeight <= 0) return@withPermit
+                            var sample = 1
+                            while (max(options.outWidth, options.outHeight) / sample > 1800) sample *= 2
+                            val ocrBitmap = BitmapFactory.decodeFile(
+                                savedPage.processedImagePath,
+                                BitmapFactory.Options().apply {
+                                    inSampleSize = sample
+                                    inPreferredConfig = Bitmap.Config.ARGB_8888
+                                }
+                            ) ?: return@withPermit
+                            try {
+                                val text = OcrEngine.recognizeText(ocrBitmap, language = settings.ocrLanguage.value)
+                                if (text.isNotBlank()) repository.updatePage(savedPage.copy(ocrText = text))
+                            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                                throw cancelled
+                            } catch (error: Exception) {
+                                android.util.Log.w("FilterViewModel", "Background OCR failed", error)
+                            } finally {
+                                if (!ocrBitmap.isRecycled) ocrBitmap.recycle()
+                            }
                         }
-                    } catch (e: Exception) {
-                        e.printStackTrace()
                     }
                 }
-            }
 
-            withContext(Dispatchers.Main) {
-                _isSaving.value = false
-                onComplete(targetDocId)
+                withContext(Dispatchers.Main) { onComplete(targetDocId) }
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                android.util.Log.e("FilterViewModel", "Could not save scanned page", error)
+            } finally {
+                finalBitmap?.let { if (!it.isRecycled) it.recycle() }
+                withContext(Dispatchers.Main) { _isSaving.value = false }
             }
         }
     }
+
+    override fun onCleared() {
+        pipelineRevision++
+        pipelineJob?.cancel()
+        // Do not recycle bitmaps synchronously here: a non-cancellable native filter call or
+        // an in-flight repository save may still be reading them. Dropping references lets GC
+        // reclaim the native pixel storage once those structured jobs finish.
+        rawBitmap = null
+        warpedBaseBitmap = null
+        previewBaseBitmap = null
+        _previewBitmap.value = null
+        super.onCleared()
+    }
+
 }

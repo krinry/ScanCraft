@@ -72,9 +72,7 @@ fun ScannerDocumentGridCard(
                     .background(colors.surfaceSecondary),
                 contentAlignment = Alignment.Center
             ) {
-                val thumbFile = remember(document.id, DocumentThumbnailLoader.revision.intValue) {
-                    DocumentThumbnailLoader.findThumbnailFile(context, document.id)
-                }
+                val thumbFile = DocumentThumbnailLoader.rememberThumbnail(context, document.id)
 
                 if (thumbFile != null && thumbFile.canRead()) {
                     AsyncImage(

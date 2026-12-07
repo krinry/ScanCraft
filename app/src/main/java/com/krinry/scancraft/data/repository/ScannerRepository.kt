@@ -43,6 +43,22 @@ class ScannerRepository(
     private val folderDao: FolderDao
 ) {
 
+    private fun writeThumbnail(source: Bitmap, outputFile: File) {
+        val thumb = Bitmap.createScaledBitmap(
+            source,
+            240,
+            (240f * source.height / source.width).toInt().coerceAtLeast(1),
+            true
+        )
+        try {
+            FileOutputStream(outputFile).use { out ->
+                thumb.compress(Bitmap.CompressFormat.JPEG, 80, out)
+            }
+        } finally {
+            if (thumb !== source && !thumb.isRecycled) thumb.recycle()
+        }
+    }
+
     // --- Document Queries ---
     fun getAllDocuments(): Flow<List<Document>> = documentDao.getAllDocuments()
 
@@ -443,15 +459,7 @@ class ScannerRepository(
         }
 
         // Generate and save thumbnail
-        val thumb = Bitmap.createScaledBitmap(
-            processedBitmap,
-            240,
-            (240f * processedBitmap.height / processedBitmap.width).toInt().coerceAtLeast(1),
-            true
-        )
-        FileOutputStream(thumbFile).use { out ->
-            thumb.compress(Bitmap.CompressFormat.JPEG, 80, out)
-        }
+        writeThumbnail(processedBitmap, thumbFile)
 
         val existingPages = pageDao.getPagesListForDocument(documentId)
         val newPageIndex = existingPages.size
@@ -534,10 +542,7 @@ class ScannerRepository(
 
         val thumbFile = File(page.thumbnailPath)
         if (thumbFile.exists()) {
-            val thumb = Bitmap.createScaledBitmap(mutable, 240, (240f * mutable.height / mutable.width).toInt().coerceAtLeast(1), true)
-            FileOutputStream(thumbFile).use { out ->
-                thumb.compress(Bitmap.CompressFormat.JPEG, 80, out)
-            }
+            writeThumbnail(mutable, thumbFile)
         }
 
         val doc = documentDao.getDocumentById(page.documentId)
@@ -562,15 +567,7 @@ class ScannerRepository(
             newBitmap.compress(Bitmap.CompressFormat.JPEG, 92, out)
         }
         val thumbFile = File(page.thumbnailPath)
-        val thumb = Bitmap.createScaledBitmap(
-            newBitmap,
-            240,
-            (240f * newBitmap.height / newBitmap.width).toInt().coerceAtLeast(1),
-            true
-        )
-        FileOutputStream(thumbFile).use { out ->
-            thumb.compress(Bitmap.CompressFormat.JPEG, 80, out)
-        }
+        writeThumbnail(newBitmap, thumbFile)
 
         val updatedPage = page.copy(
             cropBorderJson = cropBorderJson ?: page.cropBorderJson,
@@ -618,15 +615,7 @@ class ScannerRepository(
             mutable.compress(Bitmap.CompressFormat.JPEG, 92, out)
         }
         val thumbFile = File(page.thumbnailPath)
-        val thumb = Bitmap.createScaledBitmap(
-            mutable,
-            240,
-            (240f * mutable.height / mutable.width).toInt().coerceAtLeast(1),
-            true
-        )
-        FileOutputStream(thumbFile).use { out ->
-            thumb.compress(Bitmap.CompressFormat.JPEG, 80, out)
-        }
+        writeThumbnail(mutable, thumbFile)
         val updatedPage = page.copy(watermarkText = watermarkText)
         pageDao.updatePage(updatedPage)
         val doc = documentDao.getDocumentById(page.documentId)
@@ -658,15 +647,7 @@ class ScannerRepository(
         }
         // Save thumbnail
         val thumbFile = File(page.thumbnailPath)
-        val thumb = Bitmap.createScaledBitmap(
-            bmp,
-            240,
-            (240f * bmp.height / bmp.width).toInt().coerceAtLeast(1),
-            true
-        )
-        FileOutputStream(thumbFile).use { out ->
-            thumb.compress(Bitmap.CompressFormat.JPEG, 80, out)
-        }
+        writeThumbnail(bmp, thumbFile)
         val updatedPage = page.copy(cropBorderJson = "", rotationDegrees = 0)
         pageDao.updatePage(updatedPage)
         val doc = documentDao.getDocumentById(page.documentId)

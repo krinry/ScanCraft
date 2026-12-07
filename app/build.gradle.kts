@@ -8,13 +8,14 @@ plugins {
 android {
     namespace = "com.krinry.scancraft"
     compileSdk = 35
+    ndkVersion = "26.1.10909125"
 
     defaultConfig {
         applicationId = "com.krinry.scancraft"
         minSdk = 26
-        targetSdk = 34
-        versionCode = 2
-        versionName = "1.1.0"
+        targetSdk = 35
+        versionCode = 3
+        versionName = "1.2.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
@@ -41,23 +42,27 @@ android {
         }
     }
 
+    val releaseKeystorePath = System.getenv("KEYSTORE_FILE")
+    val releaseKeystore = if (!releaseKeystorePath.isNullOrBlank()) file(releaseKeystorePath) else rootProject.file("release.keystore")
+    val releaseStorePassword = System.getenv("KEYSTORE_PASSWORD")
+    val releaseKeyAlias = System.getenv("KEY_ALIAS")
+    val releaseKeyPassword = System.getenv("KEY_PASSWORD")
+    val releaseSigningConfigured = releaseKeystore.isFile &&
+        !releaseStorePassword.isNullOrBlank() &&
+        !releaseKeyAlias.isNullOrBlank() &&
+        !releaseKeyPassword.isNullOrBlank()
+    val releaseTaskRequested = gradle.startParameter.taskNames.any { it.contains("Release", ignoreCase = true) }
+    if (releaseTaskRequested && !releaseSigningConfigured) {
+        throw GradleException("Release builds require a release keystore and KEYSTORE_FILE, KEYSTORE_PASSWORD, KEY_ALIAS, and KEY_PASSWORD.")
+    }
+
     signingConfigs {
-        create("release") {
-            val envPath = System.getenv("KEYSTORE_FILE")
-            val keystoreFile = if (!envPath.isNullOrEmpty()) file(envPath) else rootProject.file("release.keystore")
-            if (keystoreFile.exists()) {
-                storeFile = keystoreFile
-                storePassword = System.getenv("KEYSTORE_PASSWORD") ?: "scancraftpass"
-                keyAlias = System.getenv("KEY_ALIAS") ?: "scancraft"
-                keyPassword = System.getenv("KEY_PASSWORD") ?: "scancraftpass"
-            } else if (System.getenv("CI") == "true") {
-                throw GradleException("Release keystore not found in CI environment! Production builds require the permanent signing key.")
-            } else {
-                val debugConfig = getByName("debug")
-                storeFile = debugConfig.storeFile
-                storePassword = debugConfig.storePassword
-                keyAlias = debugConfig.keyAlias
-                keyPassword = debugConfig.keyPassword
+        if (releaseSigningConfigured) {
+            create("release") {
+                storeFile = releaseKeystore
+                storePassword = releaseStorePassword!!
+                keyAlias = releaseKeyAlias!!
+                keyPassword = releaseKeyPassword!!
             }
         }
     }
@@ -70,7 +75,9 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
-            signingConfig = signingConfigs.getByName("release")
+            if (releaseSigningConfigured) {
+                signingConfig = signingConfigs.getByName("release")
+            }
         }
         debug {
             isMinifyEnabled = false

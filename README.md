@@ -29,7 +29,7 @@ Engineered with privacy as its primary tenet, **ScanCraft contains zero analytic
 ## 🚀 Key Features
 
 ### 📷 1. Intelligent Camera Viewfinder (CameraX)
-* **Real-time Quad Detection:** Live 60fps document boundary detection with green tracking overlays.
+* **Real-time Quad Detection:** Document boundary analysis is throttled to about 25 frames per second to balance tracking responsiveness and CPU use; preview rendering is independent.
 * **Smart Flash & Focus:** Torch controls (Off, On, Auto), touch-to-focus, and rule-of-thirds grid guides.
 * **Specialized Capture Modes:**
   * **Single Mode:** Instant auto-capture on document stabilization.

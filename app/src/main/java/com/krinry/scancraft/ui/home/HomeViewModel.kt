@@ -8,6 +8,8 @@ import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.collectLatest
@@ -64,6 +66,9 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     private val _documents = MutableStateFlow<List<Document>>(emptyList())
     val documents: StateFlow<List<Document>> = _documents
 
+    private var searchJob: Job? = null
+    private var searchResultIds: Set<Long>? = null
+
     init {
         loadData()
     }
@@ -118,9 +123,14 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
 
-        // Filter by search query
+        // Show title matches immediately, then include OCR matches from Room's indexed data flow.
         if (query.isNotBlank()) {
-            filtered = filtered.filter { it.title.lowercase(Locale.getDefault()).contains(query) }
+            val matchingIds = searchResultIds
+            filtered = if (matchingIds == null) {
+                filtered.filter { it.title.lowercase(Locale.getDefault()).contains(query) }
+            } else {
+                filtered.filter { it.id in matchingIds }
+            }
         }
 
         // Apply sort
@@ -154,7 +164,21 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
 
     fun onSearchQueryChanged(query: String) {
         _searchQuery.value = query
+        searchJob?.cancel()
+        searchResultIds = null
         applyFilterAndSort()
+
+        val normalized = query.trim()
+        if (normalized.isBlank()) return
+        searchJob = viewModelScope.launch {
+            delay(180)
+            db.documentDao().searchDocuments(normalized).collectLatest { matches ->
+                if (_searchQuery.value.trim() == normalized) {
+                    searchResultIds = matches.mapTo(mutableSetOf()) { it.id }
+                    applyFilterAndSort()
+                }
+            }
+        }
     }
 
     fun setSortOrder(order: DocSortOrder) {

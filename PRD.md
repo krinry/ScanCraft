@@ -18,7 +18,7 @@ ScanCraft leverages modern Android architecture (Jetpack Compose, CameraX, Room)
 ### 2.2 Core Differentiators
 1. **100% Local Processing:** Zero network requests required. All scanning, enhancement, and PDF generation occur strictly in-memory and within the app's private sandbox.
 2. **Zero Commercial Bloat:** No ads, no popups, no tracking analytics, no feature paywalls.
-3. **Native Speed:** Real-time 60fps edge detection on viewfinder frames and sub-second native C++ document transformation.
+3. **Responsive Native Processing:** Viewfinder document analysis is throttled to approximately 25 frames per second; UI preview rendering is independent. Performance targets must be validated on representative devices.
 
 ---
 
