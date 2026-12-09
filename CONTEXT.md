@@ -194,4 +194,4 @@ data class FolderWithCount(
 * **Direct Buffer Mutating:** In-place pixel transformations using Android NDK `jnigraphics` (`AndroidBitmap_lockPixels`).
 * **Preview Downsampling:** Viewport matching via `BitmapFactory.Options.inSampleSize` to cap preview RAM usage at < 8 MB per page.
 * **Sequential PDF Streaming:** Multi-page PDF generation streams one page at a time with proactive `bitmap.recycle()` calls to maintain a bounded O(1) memory footprint.
-* **Thread Pools:** CPU-bound processing operates on `Dispatchers.Default`; file/DB transactions on `Dispatchers.IO`; UI remains smooth at 60fps on `Dispatchers.Main`.
+* **Threading:** CPU-bound processing uses `Dispatchers.Default`; file/DB transactions use `Dispatchers.IO`; UI work stays on `Dispatchers.Main`. UI frame-rate and camera-analysis throughput are separate metrics and must be measured on-device.

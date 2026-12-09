@@ -81,45 +81,69 @@ void applyMagicColorNative(uint32_t* pixels, int width, int height) {
 void applyBradleySauvolaBWNative(uint32_t* pixels, int width, int height, float k) {
     if (!pixels || width <= 0 || height <= 0) return;
 
-    int total = width * height;
-    std::vector<uint32_t> integral((width + 1) * (height + 1), 0);
+    // Rolling box sums keep memory proportional to width * window, not the full image.
+    // uint64 vertical totals also remain correct for large (e.g. 48 MP) camera images.
+    const int radius = std::max(width, height) / 32;
+    const int windowRows = std::min(height, radius * 2 + 1);
+    const size_t rowWidth = static_cast<size_t>(width);
+    std::vector<uint32_t> horizontalRows(static_cast<size_t>(windowRows) * rowWidth);
+    std::vector<uint64_t> verticalSums(rowWidth, 0);
+    const float thresholdFactor = 1.0f - k;
 
-    // Compute integral image
-    for (int y = 0; y < height; ++y) {
+    auto luminanceAt = [pixels, width](int x, int y) -> uint8_t {
+        const uint32_t pixel = pixels[static_cast<size_t>(y) * width + x];
+        return static_cast<uint8_t>((((pixel >> 16) & 0xff) * 77 +
+                                     ((pixel >> 8) & 0xff) * 150 +
+                                     (pixel & 0xff) * 29) >> 8);
+    };
+    auto computeHorizontalRow = [&](int y) {
         uint32_t sum = 0;
+        const int initialRight = std::min(width - 1, radius);
+        for (int x = 0; x <= initialRight; ++x) sum += luminanceAt(x, y);
+        uint32_t* row = horizontalRows.data() + static_cast<size_t>(y % windowRows) * rowWidth;
         for (int x = 0; x < width; ++x) {
-            uint32_t p = pixels[y * width + x];
-            uint8_t lum = static_cast<uint8_t>((((p >> 16) & 0xff) * 77 + ((p >> 8) & 0xff) * 150 + (p & 0xff) * 29) >> 8);
-            sum += lum;
-            integral[(y + 1) * (width + 1) + (x + 1)] = integral[y * (width + 1) + (x + 1)] + sum;
+            row[x] = sum;
+            const int leavingX = x - radius;
+            const int enteringX = x + radius + 1;
+            if (leavingX >= 0) sum -= luminanceAt(leavingX, y);
+            if (enteringX < width) sum += luminanceAt(enteringX, y);
         }
+    };
+
+    const int initialLastRow = std::min(height - 1, radius);
+    for (int y = 0; y <= initialLastRow; ++y) {
+        computeHorizontalRow(y);
+        const uint32_t* row = horizontalRows.data() + static_cast<size_t>(y % windowRows) * rowWidth;
+        for (int x = 0; x < width; ++x) verticalSums[x] += row[x];
     }
 
-    int s = std::max(width, height) / 16; // window size
-    int s2 = s / 2;
-    float threshT = 1.0f - k;
-
     for (int y = 0; y < height; ++y) {
-        int y1 = std::max(0, y - s2);
-        int y2 = std::min(height - 1, y + s2);
+        const int top = std::max(0, y - radius);
+        const int bottom = std::min(height - 1, y + radius);
+        const int verticalCount = bottom - top + 1;
         for (int x = 0; x < width; ++x) {
-            int x1 = std::max(0, x - s2);
-            int x2 = std::min(width - 1, x + s2);
-
-            int count = (x2 - x1 + 1) * (y2 - y1 + 1);
-            uint32_t sum = integral[(y2 + 1) * (width + 1) + (x2 + 1)]
-                         - integral[y1 * (width + 1) + (x2 + 1)]
-                         - integral[(y2 + 1) * (width + 1) + x1]
-                         + integral[y1 * (width + 1) + x1];
-
-            uint32_t p = pixels[y * width + x];
-            uint8_t lum = static_cast<uint8_t>((((p >> 16) & 0xff) * 77 + ((p >> 8) & 0xff) * 150 + (p & 0xff) * 29) >> 8);
-
-            if (lum * count < sum * threshT) {
-                pixels[y * width + x] = 0xFF000000; // Black text
+            const int left = std::max(0, x - radius);
+            const int right = std::min(width - 1, x + radius);
+            const uint64_t count = static_cast<uint64_t>(right - left + 1) * verticalCount;
+            const uint64_t sum = verticalSums[x];
+            const uint8_t lum = luminanceAt(x, y);
+            if (static_cast<double>(lum) * count < static_cast<double>(sum) * thresholdFactor) {
+                pixels[static_cast<size_t>(y) * width + x] = 0xFF000000;
             } else {
-                pixels[y * width + x] = 0xFFFFFFFF; // Crisp white paper
+                pixels[static_cast<size_t>(y) * width + x] = 0xFFFFFFFF;
             }
+        }
+
+        const int leavingRow = y - radius;
+        if (leavingRow >= 0) {
+            const uint32_t* row = horizontalRows.data() + static_cast<size_t>(leavingRow % windowRows) * rowWidth;
+            for (int x = 0; x < width; ++x) verticalSums[x] -= row[x];
+        }
+        const int enteringRow = y + radius + 1;
+        if (enteringRow < height) {
+            computeHorizontalRow(enteringRow);
+            const uint32_t* row = horizontalRows.data() + static_cast<size_t>(enteringRow % windowRows) * rowWidth;
+            for (int x = 0; x < width; ++x) verticalSums[x] += row[x];
         }
     }
 }

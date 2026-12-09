@@ -25,9 +25,7 @@ import com.krinry.scancraft.data.model.Page
 import com.krinry.scancraft.pdf.PdfPageSize
 import com.krinry.scancraft.pdf.PdfQuality
 import com.krinry.scancraft.pdf.model.*
-import java.io.ByteArrayOutputStream
 import java.io.File
-import java.io.FileOutputStream
 import kotlin.math.min
 
 enum class PdfExportMode {
@@ -52,112 +50,105 @@ object PdfStudioExporter {
         config: StudioExportConfig,
         outputFile: File
     ): Result<File> = withContext(Dispatchers.IO) {
-        if (pages.isEmpty()) {
-            return@withContext Result.failure(IllegalArgumentException("No pages available to export"))
-        }
+        if (pages.isEmpty()) return@withContext Result.failure(IllegalArgumentException("No pages available to export"))
 
+        var document: PDDocument? = null
         try {
             outputFile.parentFile?.mkdirs()
-
-            try {
-                PDFBoxResourceLoader.init(context.applicationContext)
-            } catch (_: Exception) {}
-
-            val document = PDDocument()
+            PDFBoxResourceLoader.init(context.applicationContext)
+            val pdf = PDDocument()
+            document = pdf
             var addedCount = 0
 
             for (page in pages) {
                 val file = listOf(File(page.processedImagePath), File(page.originalImagePath))
-                    .firstOrNull { it.exists() && it.length() > 0 } ?: continue
+                    .firstOrNull { it.isFile && it.length() > 0 } ?: continue
+                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                BitmapFactory.decodeFile(file.absolutePath, bounds)
+                if (bounds.outWidth <= 0 || bounds.outHeight <= 0) continue
+                val baseBmp = decodeExportBitmap(file, bounds) ?: continue
+                var renderBmp: Bitmap = baseBmp
+                try {
+                    val annotations = pageAnnotationsMap[page.id]
+                        ?: PdfAnnotationSerializer.deserialize(page.annotationsJson)
+                    if (config.exportMode == PdfExportMode.FLATTENED_TAMPER_RESISTANT && annotations.isNotEmpty()) {
+                        renderBmp = bakeAnnotationsOntoBitmap(baseBmp, annotations)
+                    }
 
-                val baseBmp = BitmapFactory.decodeFile(file.absolutePath) ?: continue
-                val annotations = pageAnnotationsMap[page.id] ?: PdfAnnotationSerializer.deserialize(page.annotationsJson)
+                    val quality = config.quality.jpegQuality.coerceIn(20, 100)
+                    val imageWidth = renderBmp.width.toFloat()
+                    val imageHeight = renderBmp.height.toFloat()
+                    val pageRect = config.pageSize.rectangle ?: PDRectangle(bounds.outWidth.toFloat(), bounds.outHeight.toFloat())
+                    val pdfPage = PDPage(pageRect)
+                    pdf.addPage(pdfPage)
+                    addedCount++
 
-                // High-resolution bitmap buffer
-                val renderBmp = if (config.exportMode == PdfExportMode.FLATTENED_TAMPER_RESISTANT && annotations.isNotEmpty()) {
-                    bakeAnnotationsOntoBitmap(baseBmp, annotations)
-                } else {
-                    baseBmp
-                }
+                    // Avoid buffering a second full JPEG byte array and decoding it back to a bitmap.
+                    val pdfImage = JPEGFactory.createFromImage(pdf, renderBmp, quality / 100f)
+                    val margin = if (config.pageSize == PdfPageSize.FIT_IMAGE) 0f else 18f
+                    val availableWidth = pageRect.width - margin * 2
+                    val availableHeight = pageRect.height - margin * 2
+                    val scale = min(availableWidth / imageWidth, availableHeight / imageHeight)
+                    val drawWidth = imageWidth * scale
+                    val drawHeight = imageHeight * scale
+                    val drawX = margin + (availableWidth - drawWidth) / 2f
+                    val drawY = margin + (availableHeight - drawHeight) / 2f
 
-                // Compress according to chosen quality
-                val qualityInt = config.quality.jpegQuality.coerceIn(20, 100)
-                val stream = ByteArrayOutputStream()
-                renderBmp.compress(Bitmap.CompressFormat.JPEG, qualityInt, stream)
-                val compBytes = stream.toByteArray()
-                val compressedBmp = BitmapFactory.decodeByteArray(compBytes, 0, compBytes.size)
-
-                val imgW = compressedBmp.width.toFloat()
-                val imgH = compressedBmp.height.toFloat()
-
-                val pdPageRect = config.pageSize.rectangle ?: PDRectangle(imgW, imgH)
-                val pdPage = PDPage(pdPageRect)
-                document.addPage(pdPage)
-                addedCount++
-
-                val pdImage = JPEGFactory.createFromImage(document, compressedBmp, qualityInt / 100f)
-                val margin = if (config.pageSize == PdfPageSize.FIT_IMAGE) 0f else 18f
-                val availableW = pdPageRect.width - (margin * 2)
-                val availableH = pdPageRect.height - (margin * 2)
-
-                val scale = min(availableW / imgW, availableH / imgH)
-                val drawW = imgW * scale
-                val drawH = imgH * scale
-                val drawX = margin + (availableW - drawW) / 2f
-                val drawY = margin + (availableH - drawH) / 2f
-
-                PDPageContentStream(document, pdPage).use { cs ->
-                    cs.drawImage(pdImage, drawX, drawY, drawW, drawH)
-
-                    // Optional Watermark
-                    val wm = config.watermarkText ?: page.watermarkText
-                    if (!wm.isNullOrBlank()) {
-                        try {
-                            cs.beginText()
-                            cs.setFont(PDType1Font.HELVETICA_BOLD, 36f)
-                            cs.setNonStrokingColor(185, 185, 185)
-                            cs.setTextMatrix(0.707, 0.707, -0.707, 0.707, (pdPageRect.width * 0.25).toDouble(), (pdPageRect.height * 0.35).toDouble())
-                            cs.showText(wm)
-                            cs.endText()
-                        } catch (e: Exception) {
-                            e.printStackTrace()
+                    PDPageContentStream(pdf, pdfPage).use { stream ->
+                        stream.drawImage(pdfImage, drawX, drawY, drawWidth, drawHeight)
+                        val watermark = config.watermarkText ?: page.watermarkText
+                        if (!watermark.isNullOrBlank()) {
+                            runCatching {
+                                stream.beginText()
+                                stream.setFont(PDType1Font.HELVETICA_BOLD, 36f)
+                                stream.setNonStrokingColor(185, 185, 185)
+                                stream.setTextMatrix(0.707, 0.707, -0.707, 0.707,
+                                    (pageRect.width * 0.25).toDouble(), (pageRect.height * 0.35).toDouble())
+                                stream.showText(watermark)
+                                stream.endText()
+                            }
                         }
                     }
-                }
 
-                // If Standard Native Annotations mode is selected, attach ISO 32000-1 annotations
-                if (config.exportMode == PdfExportMode.STANDARD_NATIVE_ANNOTATIONS && annotations.isNotEmpty()) {
-                    attachNativePdfAnnotations(pdPage, annotations, drawX, drawY, drawW, drawH)
+                    if (config.exportMode == PdfExportMode.STANDARD_NATIVE_ANNOTATIONS && annotations.isNotEmpty()) {
+                        attachNativePdfAnnotations(pdfPage, annotations, drawX, drawY, drawWidth, drawHeight)
+                    }
+                } finally {
+                    if (renderBmp !== baseBmp && !renderBmp.isRecycled) renderBmp.recycle()
+                    if (!baseBmp.isRecycled) baseBmp.recycle()
                 }
-
-                if (renderBmp != baseBmp && !renderBmp.isRecycled) renderBmp.recycle()
-                if (!baseBmp.isRecycled) baseBmp.recycle()
-                if (!compressedBmp.isRecycled) compressedBmp.recycle()
             }
 
-            if (addedCount == 0) {
-                document.close()
-                throw IllegalStateException("All document pages were empty or missing")
-            }
-
-            // AES 128-bit Password Encryption
+            if (addedCount == 0) throw IllegalStateException("All document pages were empty or missing")
             if (!config.password.isNullOrBlank()) {
-                val ap = AccessPermission().apply {
+                val permission = AccessPermission().apply {
                     setCanPrint(true)
                     setCanExtractContent(true)
                 }
-                val spp = StandardProtectionPolicy(config.password, config.password, ap)
-                spp.encryptionKeyLength = 128
-                document.protect(spp)
+                val protection = StandardProtectionPolicy(config.password, config.password, permission)
+                protection.encryptionKeyLength = 128
+                pdf.protect(protection)
             }
-
-            document.save(outputFile)
-            document.close()
+            pdf.save(outputFile)
+            pdf.close()
+            document = null
             Result.success(outputFile)
-        } catch (e: Exception) {
-            e.printStackTrace()
-            Result.failure(e)
+        } catch (error: Exception) {
+            error.printStackTrace()
+            Result.failure(error)
+        } finally {
+            runCatching { document?.close() }
         }
+    }
+
+    private fun decodeExportBitmap(file: File, bounds: BitmapFactory.Options): Bitmap? {
+        val maxDimension = 4096
+        var sample = 1
+        while (maxOf(bounds.outWidth, bounds.outHeight) / sample > maxDimension) sample *= 2
+        return BitmapFactory.decodeFile(file.absolutePath, BitmapFactory.Options().apply {
+            inSampleSize = sample
+            inPreferredConfig = Bitmap.Config.ARGB_8888
+        })
     }
 
     /**

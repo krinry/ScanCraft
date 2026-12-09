@@ -66,6 +66,12 @@ fun HomeScreen(
     val isSelectMode by viewModel.isSelectMode.collectAsState()
     val selectedDocIds by viewModel.selectedDocIds.collectAsState()
     val isGridView by viewModel.isGridView.collectAsState()
+    val thumbnailSourceKey = remember(documents) {
+        documents.map { Triple(it.id, it.pageCount, it.modifiedTime) }.sortedBy { it.first }
+    }
+    LaunchedEffect(thumbnailSourceKey) {
+        DocumentThumbnailLoader.invalidateCache()
+    }
 
     var selectedTab by remember { mutableStateOf(0) } // 0: Documents, 1: Tools
     var isSearchExpanded by remember { mutableStateOf(false) }

@@ -10,7 +10,7 @@
 
 | Module | Feature / Capability | Status | Verified |
 | :--- | :--- | :---: | :---: |
-| **Camera & Capture** | Real-time 60fps Sobel contour detection overlay | ✅ Completed | Yes |
+| **Camera & Capture** | Live document detection capped at 25 analyses/sec (upper bound, not measured throughput) | ✅ Implemented | Device benchmark pending |
 | | Low-pass EMA temporal tracking & anti-jitter smoothing | ✅ Completed | Yes |
 | | Document Stability Detector & Auto-Capture Countdown | ✅ Completed | Yes |
 | | Emerald green laser polygon with L-brackets | ✅ Completed | Yes |

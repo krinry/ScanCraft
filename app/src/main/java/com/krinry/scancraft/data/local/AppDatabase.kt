@@ -42,8 +42,9 @@ abstract class AppDatabase : RoomDatabase() {
                     AppDatabase::class.java,
                     "scancraft.db"
                 )
+                    // Never erase a user's scan index as an automatic response to an unknown schema.
+                    // Add an explicit, tested migration before advancing the database version.
                     .addMigrations(MIGRATION_2_3, MIGRATION_3_4)
-                    .fallbackToDestructiveMigration()
                     .build()
                 INSTANCE = instance
                 instance

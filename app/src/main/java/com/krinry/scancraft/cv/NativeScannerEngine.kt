@@ -69,6 +69,7 @@ object NativeScannerEngine {
                 return dstBitmap
             } catch (e: Exception) {
                 Log.e(TAG, "Error in native warpPerspective; falling back to Android Matrix", e)
+                if (!dstBitmap.isRecycled) dstBitmap.recycle()
             }
         }
         return PerspectiveTransformer.warp(srcBitmap, quad, targetWidth, targetHeight)
