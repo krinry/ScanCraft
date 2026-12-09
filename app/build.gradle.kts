@@ -16,6 +16,8 @@ val releaseSigningConfigured = releaseKeystore.isFile &&
     !releaseKeyPassword.isNullOrBlank()
 
 android {
+    sourceSets.getByName("main").jniLibs.srcDir(layout.buildDirectory.dir("generated/rustJniLibs"))
+
     namespace = "com.krinry.scancraft"
     compileSdk = 35
     ndkVersion = "26.1.10909125"
@@ -126,6 +128,28 @@ android {
     }
 }
 
+// Build native Rust once for all variants; generated binaries stay under build/.
+val rustSourceDir = file("src/main/rust")
+val rustJniLibs = layout.buildDirectory.dir("generated/rustJniLibs")
+val rustNdkDirectory = androidComponents.sdkComponents.ndkDirectory
+val buildRustNative by tasks.registering(Exec::class) {
+    group = "build"
+    description = "Build the Rust vector renderer for the supported Android ABIs"
+    workingDir(rustSourceDir)
+    inputs.files(fileTree(rustSourceDir) { exclude("target/**") })
+    inputs.property("ndkVersion", "26.1.10909125")
+    outputs.dir(rustJniLibs)
+    doFirst {
+        environment("ANDROID_NDK_HOME", rustNdkDirectory.get().asFile.absolutePath)
+    }
+    commandLine(
+        "cargo", "ndk", "--platform", "26",
+        "-t", "arm64-v8a", "-t", "armeabi-v7a", "-t", "x86_64",
+        "-o", rustJniLibs.get().asFile.absolutePath, "build", "--release"
+    )
+}
+tasks.named("preBuild").configure { dependsOn(buildRustNative) }
+
 // Gate only release artifact tasks at execution time. Non-packaging release tasks such as
 // testReleaseUnitTest and lintRelease remain runnable without production signing secrets.
 tasks.configureEach {
@@ -198,6 +222,9 @@ dependencies {
     implementation(libs.androidx.ink.authoring)
 
     debugImplementation(libs.androidx.ui.tooling)
+
+    androidTestImplementation("androidx.test.ext:junit:1.2.1")
+    androidTestImplementation("androidx.test:runner:1.6.2")
 
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20240303")

@@ -1,5 +1,4 @@
-//! Android JNI entry points. They are staged for VectorEngine and are not yet
-//! wired into the production Android build.
+//! Android JNI entry points for VectorEngine.
 use std::ffi::c_void;
 use jni::{JNIEnv, objects::{JClass, JFloatArray, JObject}, sys::{jboolean, jfloat, jint, jobject, JNI_FALSE, JNI_TRUE}};
 use tiny_skia::{Color, PixmapMut};

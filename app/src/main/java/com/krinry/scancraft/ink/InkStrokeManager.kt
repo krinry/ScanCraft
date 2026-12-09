@@ -12,7 +12,7 @@ import androidx.ink.strokes.Stroke
 /**
  * High-precision touch and stylus digital ink manager powered by AndroidX Ink.
  * Captures touch streams, configures realistic stock brushes, and produces
- * smoothed vector coordinate arrays for native ThorVG rendering.
+ * smoothed vector coordinate arrays for native Rust vector rendering.
  */
 object InkStrokeManager {
 
@@ -71,7 +71,7 @@ object InkStrokeManager {
 
     /**
      * Converts a sequence of points into a flat float array [x0, y0, x1, y1, ...]
-     * for high-speed native ThorVG vector rendering.
+     * for high-speed native Rust vector vector rendering.
      */
     fun toFlatPoints(points: List<Offset>): FloatArray {
         val result = FloatArray(points.size * 2)
