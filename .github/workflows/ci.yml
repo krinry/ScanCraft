@@ -74,4 +74,11 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
 
       - name: Run unit tests and compile Android + native code
-        run: ./gradlew testDebugUnitTest assembleDebug --stacktrace
+        run: |
+          set +e
+          ./gradlew testDebugUnitTest assembleDebug assembleDebugAndroidTest --stacktrace 2>&1 | tee "$RUNNER_TEMP/gradle-ci.log"
+          result=${PIPESTATUS[0]}
+          if [ "$result" -ne 0 ]; then
+            python3 -c 'import sys; s=open(sys.argv[1]).read(); i=s.find("FAILURE: Build failed"); s=s[i:i+10000] if i >= 0 else s[-10000:]; print("::error::" + s.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A"))' "$RUNNER_TEMP/gradle-ci.log"
+          fi
+          exit "$result"
