@@ -21,4 +21,21 @@ for part in parts:
     print('::error::' + part[:3500].replace('%', '%25').replace('\r', '%0D').replace('\n', '%0A'))
 PY
 fi
+if [ "$result" -eq 0 ]; then
+  python3 - <<'PYCODE'
+import glob
+import xml.etree.ElementTree as ET
+files = glob.glob('app/build/outputs/androidTest-results/connected/**/*.xml', recursive=True)
+tests = [test for filename in files for test in ET.parse(filename).getroot().iter('testcase')]
+classes = {test.get('classname') for test in tests}
+required = {
+    'com.krinry.scancraft.cv.VectorEngineInstrumentedTest',
+    'com.krinry.scancraft.pdf.export.PdfStudioExporterInstrumentedTest',
+}
+if not required.issubset(classes):
+    raise SystemExit(f'Expected instrumented tests did not run. Found: {classes}')
+print(f'::notice title=Instrumented tests::{len(tests)} tests executed: {", ".join(sorted(classes))}')
+PYCODE
+  result=$?
+fi
 exit "$result"
