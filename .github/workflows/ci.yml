@@ -196,13 +196,17 @@ jobs:
           def collect(root):
               for apk in Path(root).glob('app/build/outputs/apk/release/*.apk'):
                   with ZipFile(apk) as z:
-                      libs = {abi: [i for i in z.infolist() if i.filename.startswith(f'lib/{abi}/') and i.filename.rsplit('/', 1)[-1] in ('libscancraft.so', 'libscancraft_vector.so')] for abi in abis}
+                      libs = {abi: {i.filename.rsplit('/', 1)[-1]: i.file_size for i in z.infolist() if i.filename.startswith(f'lib/{abi}/') and i.filename.rsplit('/', 1)[-1] in ('libscancraft.so', 'libscancraft_vector.so')} for abi in abis}
                       if all(libs.values()):
-                          return apk.stat().st_size, {abi: sum(i.file_size for i in libs[abi]) for abi in abis}
+                          return apk.stat().st_size, libs
               raise RuntimeError(f'Universal release APK not found under {root}')
           before, before_libs = collect('baseline')
           after, after_libs = collect('.')
-          rows = [('Universal APK', before, after)] + [(f'{abi} native libraries (uncompressed)', before_libs[abi], after_libs[abi]) for abi in abis]
+          rows = [('Universal APK', before, after)]
+          for abi in abis:
+              rows.append((f'{abi} native total', sum(before_libs[abi].values()), sum(after_libs[abi].values())))
+              for lib in ('libscancraft.so', 'libscancraft_vector.so'):
+                  rows.append((f'{abi} {lib}', before_libs[abi].get(lib, 0), after_libs[abi].get(lib, 0)))
           text = '| Artifact | Before (bytes) | After (bytes) | Delta (bytes) |\n|---|---:|---:|---:|\n' + '\n'.join(f'| {name} | {a:,} | {b:,} | {b-a:+,} |' for name,a,b in rows)
           print(text)
           with open(os.environ['GITHUB_STEP_SUMMARY'], 'a') as summary: summary.write('## Release size comparison\n\n' + text + '\n')
