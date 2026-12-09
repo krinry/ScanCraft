@@ -131,7 +131,6 @@ android {
 // Build native Rust once for all variants; generated binaries stay under build/.
 val rustSourceDir = file("src/main/rust")
 val rustJniLibs = layout.buildDirectory.dir("generated/rustJniLibs")
-val rustNdkDirectory = androidComponents.sdkComponents.ndkDirectory
 val buildRustNative by tasks.registering(Exec::class) {
     group = "build"
     description = "Build the Rust vector renderer for the supported Android ABIs"
@@ -140,7 +139,11 @@ val buildRustNative by tasks.registering(Exec::class) {
     inputs.property("ndkVersion", "26.1.10909125")
     outputs.dir(rustJniLibs)
     doFirst {
-        environment("ANDROID_NDK_HOME", rustNdkDirectory.get().asFile.absolutePath)
+        val ndkDirectory = android.sdkDirectory.resolve("ndk/26.1.10909125")
+        if (!ndkDirectory.isDirectory) {
+            throw GradleException("Android NDK 26.1.10909125 is required for the Rust vector renderer: $ndkDirectory")
+        }
+        environment("ANDROID_NDK_HOME", ndkDirectory.absolutePath)
     }
     commandLine(
         "cargo", "ndk", "--platform", "26",
