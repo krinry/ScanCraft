@@ -24,3 +24,7 @@ testing/
 keystore.properties
 signing/
 secrets/
+
+# Rust and generated Android native libraries
+/app/src/main/rust/target/
+/app/src/main/jniLibs/

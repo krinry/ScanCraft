@@ -10,6 +10,24 @@ permissions:
   contents: read
 
 jobs:
+  rust-vector-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android, armv7-linux-androideabi, x86_64-linux-android
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: app/src/main/rust
+      - name: Test staged Rust rasterizer
+        run: cargo test --manifest-path app/src/main/rust/Cargo.toml
+      - name: Check Android JNI for each supported ABI
+        run: |
+          for target in aarch64-linux-android armv7-linux-androideabi x86_64-linux-android; do
+            cargo check --manifest-path app/src/main/rust/Cargo.toml --target "$target"
+          done
+
   test-and-build:
     runs-on: ubuntu-latest
     steps:
