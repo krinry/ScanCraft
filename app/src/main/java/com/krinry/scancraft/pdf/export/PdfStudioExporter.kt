@@ -20,7 +20,7 @@ import com.tom_roush.pdfbox.pdmodel.graphics.image.JPEGFactory
 import com.tom_roush.pdfbox.pdmodel.interactive.annotation.PDAnnotationSquareCircle
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import com.krinry.scancraft.cv.ThorvgEngine
+import com.krinry.scancraft.cv.VectorEngine
 import com.krinry.scancraft.data.model.Page
 import com.krinry.scancraft.pdf.PdfPageSize
 import com.krinry.scancraft.pdf.PdfQuality
@@ -153,7 +153,7 @@ object PdfStudioExporter {
 
     /**
      * Bakes vector strokes, shapes, and signatures onto the high-res bitmap buffer
-     * using ThorVG C++ vector engine for maximum precision and speed.
+     * using Rust vector engine for maximum precision and speed.
      */
     private fun bakeAnnotationsOntoBitmap(
         baseBmp: Bitmap,
@@ -173,7 +173,7 @@ object PdfStudioExporter {
                             val minY = (item.points.minOf { it.y } * bh - strokePx).toInt().coerceAtLeast(0)
                             val maxX = (item.points.maxOf { it.x } * bw + strokePx).toInt().coerceAtMost(mutableBmp.width)
                             val maxY = (item.points.maxOf { it.y } * bh + strokePx).toInt().coerceAtMost(mutableBmp.height)
-                            ThorvgEngine.applySmudgeBlur(
+                            VectorEngine.applySmudgeBlur(
                                 bitmap = mutableBmp,
                                 left = minX,
                                 top = minY,
@@ -190,7 +190,7 @@ object PdfStudioExporter {
                         }
                         val strokeAlpha = if (item.isHighlighter) 0.45f * item.opacity else item.opacity
                         val color = androidx.compose.ui.graphics.Color(item.colorArgb).copy(alpha = strokeAlpha)
-                        ThorvgEngine.renderSmoothVectorStroke(
+                        VectorEngine.renderSmoothVectorStroke(
                             bitmap = mutableBmp,
                             points = flatPoints,
                             strokeWidth = strokePx,
@@ -203,28 +203,28 @@ object PdfStudioExporter {
 
                 is PdfAnnotation.ShapeOverlay -> {
                     val thShapeType = when (item.shapeType) {
-                        AnnotationShapeType.RECTANGLE -> ThorvgEngine.ShapeType.RECTANGLE
-                        AnnotationShapeType.FILLED_RECT -> ThorvgEngine.ShapeType.FILLED_BOX
-                        AnnotationShapeType.HIGHLIGHTER_BOX -> ThorvgEngine.ShapeType.HIGHLIGHTER_BOX
-                        AnnotationShapeType.CIRCLE -> ThorvgEngine.ShapeType.CIRCLE
-                        AnnotationShapeType.LINE -> ThorvgEngine.ShapeType.LINE
-                        AnnotationShapeType.ARROW -> ThorvgEngine.ShapeType.ARROW
+                        AnnotationShapeType.RECTANGLE -> VectorEngine.ShapeType.RECTANGLE
+                        AnnotationShapeType.FILLED_RECT -> VectorEngine.ShapeType.FILLED_BOX
+                        AnnotationShapeType.HIGHLIGHTER_BOX -> VectorEngine.ShapeType.HIGHLIGHTER_BOX
+                        AnnotationShapeType.CIRCLE -> VectorEngine.ShapeType.CIRCLE
+                        AnnotationShapeType.LINE -> VectorEngine.ShapeType.LINE
+                        AnnotationShapeType.ARROW -> VectorEngine.ShapeType.ARROW
                     }
 
                     val thFillType = when (item.fillType) {
-                        ShapeFillType.NONE -> ThorvgEngine.FillType.NONE
-                        ShapeFillType.SOLID -> ThorvgEngine.FillType.SOLID
-                        ShapeFillType.LINEAR_GRADIENT -> ThorvgEngine.FillType.LINEAR_GRADIENT
-                        ShapeFillType.RADIAL_GRADIENT -> ThorvgEngine.FillType.RADIAL_GRADIENT
+                        ShapeFillType.NONE -> VectorEngine.FillType.NONE
+                        ShapeFillType.SOLID -> VectorEngine.FillType.SOLID
+                        ShapeFillType.LINEAR_GRADIENT -> VectorEngine.FillType.LINEAR_GRADIENT
+                        ShapeFillType.RADIAL_GRADIENT -> VectorEngine.FillType.RADIAL_GRADIENT
                     }
 
                     val thDashStyle = when (item.dashStyle) {
-                        ShapeDashStyle.SOLID -> ThorvgEngine.DashStyle.SOLID
-                        ShapeDashStyle.DASHED -> ThorvgEngine.DashStyle.DASHED
-                        ShapeDashStyle.DOTTED -> ThorvgEngine.DashStyle.DOTTED
+                        ShapeDashStyle.SOLID -> VectorEngine.DashStyle.SOLID
+                        ShapeDashStyle.DASHED -> VectorEngine.DashStyle.DASHED
+                        ShapeDashStyle.DOTTED -> VectorEngine.DashStyle.DOTTED
                     }
 
-                    ThorvgEngine.renderStyledShape(
+                    VectorEngine.renderStyledShape(
                         bitmap = mutableBmp,
                         shapeType = thShapeType,
                         x1 = item.bounds.left * bw,
@@ -262,7 +262,7 @@ object PdfStudioExporter {
                                 flatPoints[i * 2] = stroke[i].x * bw
                                 flatPoints[i * 2 + 1] = stroke[i].y * bh
                             }
-                            ThorvgEngine.renderSmoothVectorStroke(
+                            VectorEngine.renderSmoothVectorStroke(
                                 bitmap = mutableBmp,
                                 points = flatPoints,
                                 strokeWidth = (0.0035f * bw).coerceAtLeast(2f),

@@ -53,7 +53,7 @@ Engineered with privacy as its primary tenet, **ScanCraft contains zero analytic
 * **Flexible Page Sizes:** Export documents to **A4**, **US Letter**, **US Legal**, or **Fit to Image**.
 * **Compression Control:** Customizable quality presets (Low, Medium, High).
 * **Security & Watermarks:** Add custom diagonal/repeating watermarks and AES-128 password encryption.
-* **Vector Drawing & Signatures:** Add, position, resize, and save handwritten digital signatures using AndroidX Ink and ThorVG vector rendering.
+* **Vector Drawing & Signatures:** Add, position, resize, and save handwritten digital signatures using AndroidX Ink and Rust vector rendering.
 
 ### 🔍 5. On-Device Multi-Language OCR (Google ML Kit)
 * 100% offline text extraction with zero network latency.
@@ -89,7 +89,7 @@ ScanCraft adheres strictly to **Modern Android Architecture (MVVM)** and **Unidi
 
 * **Package:** `com.krinry.scancraft`
 * **UI Toolkit:** Jetpack Compose + Material Design 3
-* **Native CV:** C++17 (ThorVG, OpenCV-inspired homography, adaptive binarization)
+* **Native CV:** C++17 (OpenCV-inspired homography, adaptive binarization) and Rust (vector rendering)
 * **Local Storage:** SQLite via Room Database with encrypted preferences
 
 ---
@@ -149,3 +149,13 @@ This program comes with ABSOLUTELY NO WARRANTY.
 This is free software, and you are welcome to redistribute it
 under certain conditions; see the LICENSE file for details.
 ```
+
+### Android native build requirements
+
+Install Rust with the `aarch64-linux-android`, `armv7-linux-androideabi`,
+and `x86_64-linux-android` targets, `cargo-ndk` 3.5.4 (`cargo install
+cargo-ndk --version 3.5.4 --locked`), and Android NDK 26.1.10909125.
+Gradle invokes cargo-ndk automatically and writes generated shared libraries
+under `app/build/generated/rustJniLibs`; they should not be checked in.
+The host-side renderer tests can be run with `cargo test --manifest-path
+app/src/main/rust/Cargo.toml`.

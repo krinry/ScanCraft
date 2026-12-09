@@ -1,6 +1,6 @@
 //! CPU pixel operations for the future Android vector renderer.
 //!
-//! This crate is not yet connected to the Android build. Pixels are RGBA bytes
+//! Pixels are RGBA bytes
 //! in premultiplied-alpha order, as supplied by an Android RGBA_8888 bitmap.
 
 pub mod vector;
