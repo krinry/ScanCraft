@@ -21,13 +21,11 @@ jobs:
         with:
           workspaces: app/src/main/rust
       - name: Test staged Rust rasterizer
-        run: cargo test --manifest-path app/src/main/rust/Cargo.toml
-      - name: Report lockfile for reproducible builds
-        run: python3 -c 'from pathlib import Path; s=Path("app/src/main/rust/Cargo.lock").read_text(); [print(f"::notice title=Rust lockfile {i}::" + s[i:i+2000].replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")) for i in range(0,len(s),2000)]'
+        run: cargo test --locked --manifest-path app/src/main/rust/Cargo.toml
       - name: Check Android JNI for each supported ABI
         run: |
           for target in aarch64-linux-android armv7-linux-androideabi x86_64-linux-android; do
-            cargo check --manifest-path app/src/main/rust/Cargo.toml --target "$target"
+            cargo check --locked --manifest-path app/src/main/rust/Cargo.toml --target "$target"
           done
 
   test-and-build:

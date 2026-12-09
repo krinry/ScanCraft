@@ -148,7 +148,7 @@ val buildRustNative by tasks.registering(Exec::class) {
     commandLine(
         "cargo", "ndk", "--platform", "26",
         "-t", "arm64-v8a", "-t", "armeabi-v7a", "-t", "x86_64",
-        "-o", rustJniLibs.get().asFile.absolutePath, "build", "--release"
+        "-o", rustJniLibs.get().asFile.absolutePath, "build", "--release", "--locked"
     )
 }
 tasks.named("preBuild").configure { dependsOn(buildRustNative) }
