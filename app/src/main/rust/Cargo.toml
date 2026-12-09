@@ -1,0 +1,21 @@
+[package]
+name = "scancraft_vector"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+tiny-skia = { version = "0.11.4", default-features = false, features = ["std", "simd"] }
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
+
+[target.'cfg(target_os = "android")'.dependencies]
+jni = "0.21.1"
