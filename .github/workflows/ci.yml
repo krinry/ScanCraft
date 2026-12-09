@@ -134,14 +134,7 @@ jobs:
           arch: x86_64
           target: google_apis
           disable-animations: true
-          script: |
-            set +e
-            ./gradlew connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.package=com.krinry.scancraft --stacktrace 2>&1 | tee "$RUNNER_TEMP/instrumented.log"
-            result=${PIPESTATUS[0]}
-            if [ "$result" -ne 0 ]; then
-              python3 -c 'import sys; s=open(sys.argv[1]).read(); i=s.find("FAILURE: Build failed"); s=s[i:i+3500] if i >= 0 else s[-3500:]; print("::error::" + s.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A"))' "$RUNNER_TEMP/instrumented.log"
-            fi
-            exit "$result"
+          script: bash .github/scripts/run-vector-emulator-tests.sh
 
   release-size-comparison:
     if: github.event_name == 'workflow_dispatch'
