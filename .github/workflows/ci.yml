@@ -22,6 +22,8 @@ jobs:
           workspaces: app/src/main/rust
       - name: Test staged Rust rasterizer
         run: cargo test --manifest-path app/src/main/rust/Cargo.toml
+      - name: Report lockfile for reproducible builds
+        run: python3 -c 'from pathlib import Path; print("::notice title=Rust lockfile::" + Path("app/src/main/rust/Cargo.lock").read_text().replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A"))'
       - name: Check Android JNI for each supported ABI
         run: |
           for target in aarch64-linux-android armv7-linux-androideabi x86_64-linux-android; do
@@ -82,3 +84,19 @@ jobs:
             python3 -c 'import sys; s=open(sys.argv[1]).read(); i=s.find("FAILURE: Build failed"); s=s[i:i+10000] if i >= 0 else s[-10000:]; print("::error::" + s.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A"))' "$RUNNER_TEMP/gradle-ci.log"
           fi
           exit "$result"
+
+      - name: Verify packaged native libraries
+        run: |
+          python3 - <<'PYCODE'
+          from pathlib import Path
+          from zipfile import ZipFile
+          apks = list(Path("app/build/outputs/apk/debug").glob("*.apk"))
+          required = {f"lib/{abi}/{lib}" for abi in ("arm64-v8a", "armeabi-v7a", "x86_64") for lib in ("libscancraft.so", "libscancraft_vector.so")}
+          for apk in apks:
+              with ZipFile(apk) as archive:
+                  if required.issubset(archive.namelist()):
+                      print(f"Verified all six native libraries in {apk}")
+                      break
+          else:
+              raise SystemExit(f"No universal APK contains all required native libraries: {apks}")
+          PYCODE
