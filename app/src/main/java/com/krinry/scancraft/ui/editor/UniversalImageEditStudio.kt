@@ -9,11 +9,13 @@ import android.graphics.PorterDuff
 import android.graphics.PorterDuffXfermode
 import android.graphics.RectF
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectDragGestures
@@ -21,6 +23,7 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -47,10 +50,10 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.zIndex
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -361,14 +364,13 @@ fun UniversalImageEditStudio(
         }
     }
 
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
+    BackHandler { onDismiss() }
+    Surface(
+        modifier = Modifier
+            .fillMaxSize()
+            .zIndex(20f),
+        color = colors.background
     ) {
-        Surface(
-            modifier = Modifier.fillMaxSize(),
-            color = colors.background
-        ) {
             Column(modifier = Modifier.fillMaxSize()) {
                 // Top Header Bar
                 Row(
@@ -802,12 +804,12 @@ fun UniversalImageEditStudio(
                                 shadowElevation = 8.dp,
                                 modifier = Modifier
                                     .align(Alignment.BottomCenter)
-                                    .padding(bottom = 16.dp)
+                                    .padding(horizontal = 12.dp, vertical = 16.dp)
                             ) {
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
                                 ) {
                                     Box(
                                         modifier = Modifier
@@ -820,8 +822,11 @@ fun UniversalImageEditStudio(
                                     Text(
                                         text = "Sampled Paper Color",
                                         color = Color.White,
-                                        fontSize = 13.sp,
-                                        fontWeight = FontWeight.Medium
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f, fill = false)
                                     )
 
                                     Button(
@@ -878,6 +883,7 @@ fun UniversalImageEditStudio(
                     modifier = Modifier
                         .fillMaxWidth()
                         .navigationBarsPadding()
+                        .imePadding()
                 ) {
                     Column(modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
                         // Sub-options row based on selected active tool
@@ -930,7 +936,9 @@ fun UniversalImageEditStudio(
                                             activeTrackColor = ScannerGreen,
                                             inactiveTrackColor = colors.cardBorder
                                         ),
-                                        modifier = Modifier.height(28.dp)
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .height(28.dp)
                                     )
                                 }
                             }
@@ -943,7 +951,9 @@ fun UniversalImageEditStudio(
                                 ) {
                                     // Mode selector (Brush, Rectangle, Eraser)
                                     Row(
-                                        modifier = Modifier.fillMaxWidth(),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .horizontalScroll(rememberScrollState()),
                                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
@@ -1075,7 +1085,9 @@ fun UniversalImageEditStudio(
                                                     activeTrackColor = ScannerGreen,
                                                     inactiveTrackColor = colors.cardBorder
                                                 ),
-                                                modifier = Modifier.height(28.dp)
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .height(28.dp)
                                             )
                                         }
                                     }
@@ -1140,8 +1152,11 @@ fun UniversalImageEditStudio(
 
                         // Tool Switcher Icons Row
                         Row(
-                            modifier = Modifier.fillMaxWidth().padding(horizontal = 6.dp),
-                            horizontalArrangement = Arrangement.SpaceEvenly,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState())
+                                .padding(horizontal = 8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             UniversalToolTabItem(
@@ -1185,7 +1200,6 @@ fun UniversalImageEditStudio(
                 }
             }
         }
-    }
 
     // Text Input Dialog
     if (showTextInputDialog) {
@@ -1244,6 +1258,7 @@ private fun UniversalToolTabItem(
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = Modifier
+            .widthIn(min = 54.dp)
             .clip(RoundedCornerShape(8.dp))
             .clickable(onClick = onClick)
             .padding(horizontal = 6.dp, vertical = 4.dp)
@@ -1259,6 +1274,8 @@ private fun UniversalToolTabItem(
             text = label,
             color = if (isSelected) ScannerGreen else colors.textSecondary,
             fontSize = 11.sp,
+            maxLines = 1,
+            softWrap = false,
             fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal
         )
     }

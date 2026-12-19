@@ -33,6 +33,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import coil.compose.AsyncImage
 import com.krinry.scancraft.data.model.Page
+import com.krinry.scancraft.ui.theme.ConfigureEdgeToEdgeDialogWindow
 import com.krinry.scancraft.ui.theme.ScannerGreen
 import com.krinry.scancraft.ui.theme.ScannerTheme
 import java.io.File
@@ -60,8 +61,9 @@ fun SignaturePlacementDialog(
     val colors = ScannerTheme.colors
     Dialog(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false)
+        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
     ) {
+        ConfigureEdgeToEdgeDialogWindow()
         Surface(
             modifier = Modifier.fillMaxSize(),
             color = colors.background

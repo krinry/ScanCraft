@@ -3,6 +3,7 @@ package com.krinry.scancraft.ui.detail.dialogs
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.collection.LruCache
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
@@ -61,12 +62,11 @@ import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.zIndex
 import coil.compose.AsyncImage
 import kotlinx.coroutines.Dispatchers
@@ -448,12 +448,13 @@ fun CollageStudioDialog(
         else -> 1f / 1.414f // Standard A4 and A5
     }
 
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false)
+    BackHandler { onDismiss() }
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .zIndex(20f)
     ) {
-        Box(modifier = Modifier.fillMaxSize()) {
-            Scaffold(
+        Scaffold(
                 containerColor = colors.background,
                 topBar = {
                     Row(
@@ -682,7 +683,7 @@ fun CollageStudioDialog(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(vertical = 8.dp),
+                                .padding(horizontal = 4.dp, vertical = 8.dp),
                             horizontalArrangement = Arrangement.SpaceEvenly,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
@@ -691,6 +692,7 @@ fun CollageStudioDialog(
                                 icon = Icons.Outlined.PostAdd,
                                 label = "Page",
                                 isActive = activeBottomTab == "page",
+                                modifier = Modifier.weight(1f),
                                 onClick = {
                                     val newSheet = CollageSheetState()
                                     // Leaves slotAssignments empty -> blank page!
@@ -708,8 +710,9 @@ fun CollageStudioDialog(
                             // Watermark
                             CollageBottomActionItem(
                                 icon = Icons.Outlined.WaterDamage,
-                                label = if (watermarkConfig.text.isNotBlank()) "Watermark*" else "Add a watermark",
+                                label = if (watermarkConfig.text.isNotBlank()) "Watermark*" else "Watermark",
                                 isActive = activeBottomTab == "watermark",
+                                modifier = Modifier.weight(1f),
                                 onClick = {
                                     activeBottomTab = "watermark"
                                     showWatermarkInput = true
@@ -721,6 +724,7 @@ fun CollageStudioDialog(
                                 icon = Icons.Outlined.GridView,
                                 label = "Template",
                                 isActive = activeBottomTab == "template",
+                                modifier = Modifier.weight(1f),
                                 onClick = { activeBottomTab = "template" }
                             )
 
@@ -729,6 +733,7 @@ fun CollageStudioDialog(
                                 icon = Icons.Outlined.AspectRatio,
                                 label = selectedPaperSize,
                                 isActive = activeBottomTab == "size",
+                                modifier = Modifier.weight(1f),
                                 onClick = {
                                     selectedPaperSize = when (selectedPaperSize) {
                                         "A4" -> "A5"
@@ -1044,7 +1049,6 @@ fun CollageStudioDialog(
             }
         }
     }
-}
 
 /**
  * Isolated Floating Window hosting all controls:
@@ -2501,14 +2505,15 @@ private fun CollageBottomActionItem(
     icon: ImageVector,
     label: String,
     isActive: Boolean,
+    modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
     val colors = ScannerTheme.colors
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
-        modifier = Modifier
+        modifier = modifier
             .clickable(onClick = onClick)
-            .padding(horizontal = 8.dp, vertical = 4.dp)
+            .padding(horizontal = 4.dp, vertical = 4.dp)
     ) {
         Icon(
             imageVector = icon,
@@ -2521,6 +2526,9 @@ private fun CollageBottomActionItem(
             text = label,
             color = if (isActive) ScannerGreen else colors.textSecondary,
             fontSize = 11.sp,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis,
             fontWeight = if (isActive) FontWeight.Bold else FontWeight.Normal
         )
     }

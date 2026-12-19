@@ -194,6 +194,7 @@ fun FilterScreen(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .navigationBarsPadding()
                     .padding(24.dp)
             ) {
                 Text("Fine-Tune Paper Tones", color = colors.textPrimary, fontWeight = FontWeight.Bold, fontSize = 18.sp)
