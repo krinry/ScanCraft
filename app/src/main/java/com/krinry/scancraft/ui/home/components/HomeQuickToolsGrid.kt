@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.BrandingWatermark
 import androidx.compose.material.icons.filled.*
@@ -146,7 +147,7 @@ private fun QuickToolCell(
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = modifier
-            .clip(CircleShape)
+            .clip(RoundedCornerShape(14.dp))
             .clickable(onClick = item.onClick)
             .padding(vertical = 4.dp, horizontal = 2.dp)
     ) {
@@ -172,7 +173,7 @@ private fun QuickToolCell(
         Text(
             text = item.title,
             color = colors.textPrimary,
-            fontSize = 11.5.sp,
+            fontSize = 11.sp,
             fontWeight = FontWeight.Medium,
             textAlign = TextAlign.Center,
             maxLines = 1,

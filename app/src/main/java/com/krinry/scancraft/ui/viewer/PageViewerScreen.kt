@@ -1,6 +1,7 @@
 package com.krinry.scancraft.ui.viewer
 
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.*
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -40,8 +41,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.zIndex
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import kotlinx.coroutines.Dispatchers
@@ -498,9 +498,11 @@ fun PageViewerScreen(
 
     // 1. Unified Universal Crop Screen (Single Source of Truth for cropping across the app)
     if (showCropScreen) {
-        Dialog(
-            onDismissRequest = { showCropScreen = false },
-            properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
+        BackHandler { showCropScreen = false }
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .zIndex(10f)
         ) {
             val cropItems = remember(pages) {
                 pages.map { it.toCropItem() }

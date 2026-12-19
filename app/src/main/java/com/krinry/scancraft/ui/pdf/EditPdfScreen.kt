@@ -9,10 +9,12 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -32,6 +34,7 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
@@ -282,13 +285,15 @@ fun EditPdfScreen(
                         color = colors.textPrimary,
                         fontWeight = FontWeight.Bold,
                         fontSize = 16.sp,
-                        maxLines = 1
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                     Text(
                         text = "Page ${activeVisiblePageIndex + 1} of ${pages.size.coerceAtLeast(1)}",
                         color = ScannerGreen,
                         fontSize = 11.sp,
-                        fontWeight = FontWeight.SemiBold
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1
                     )
                 }
 
@@ -296,12 +301,14 @@ fun EditPdfScreen(
                 val canUndo = activeVisiblePage?.let { (undoStack[it.id]?.isNotEmpty()) } == true
                 IconButton(
                     onClick = { activeVisiblePage?.let { performUndo(it.id) } },
-                    enabled = canUndo
+                    enabled = canUndo,
+                    modifier = Modifier.size(38.dp)
                 ) {
                     Icon(
                         Icons.AutoMirrored.Filled.Undo,
                         contentDescription = "Undo",
-                        tint = if (canUndo) colors.textPrimary else colors.textMuted
+                        tint = if (canUndo) colors.textPrimary else colors.textMuted,
+                        modifier = Modifier.size(20.dp)
                     )
                 }
 
@@ -309,18 +316,28 @@ fun EditPdfScreen(
                 val canRedo = activeVisiblePage?.let { (redoStack[it.id]?.isNotEmpty()) } == true
                 IconButton(
                     onClick = { activeVisiblePage?.let { performRedo(it.id) } },
-                    enabled = canRedo
+                    enabled = canRedo,
+                    modifier = Modifier.size(38.dp)
                 ) {
                     Icon(
                         Icons.AutoMirrored.Filled.Redo,
                         contentDescription = "Redo",
-                        tint = if (canRedo) colors.textPrimary else colors.textMuted
+                        tint = if (canRedo) colors.textPrimary else colors.textMuted,
+                        modifier = Modifier.size(20.dp)
                     )
                 }
 
                 // Page Manager
-                IconButton(onClick = { showPageManagerSheet = true }) {
-                    Icon(Icons.Outlined.Layers, contentDescription = "Page Manager", tint = colors.textPrimary)
+                IconButton(
+                    onClick = { showPageManagerSheet = true },
+                    modifier = Modifier.size(38.dp)
+                ) {
+                    Icon(
+                        Icons.Outlined.Layers,
+                        contentDescription = "Page Manager",
+                        tint = colors.textPrimary,
+                        modifier = Modifier.size(20.dp)
+                    )
                 }
 
                 // Export Button
@@ -328,12 +345,14 @@ fun EditPdfScreen(
                     onClick = { showExportDialog = true },
                     colors = ButtonDefaults.buttonColors(containerColor = ScannerGreen),
                     shape = RoundedCornerShape(8.dp),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
-                    modifier = Modifier.height(34.dp)
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                    modifier = Modifier
+                        .padding(start = 4.dp, end = 4.dp)
+                        .height(34.dp)
                 ) {
-                    Icon(Icons.Outlined.Share, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
+                    Icon(Icons.Outlined.Share, contentDescription = null, tint = Color.White, modifier = Modifier.size(15.dp))
                     Spacer(modifier = Modifier.width(4.dp))
-                    Text("Export", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                    Text("Export", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 12.sp, maxLines = 1)
                 }
             }
         },
@@ -378,8 +397,11 @@ fun EditPdfScreen(
                                 }
 
                                 Row(
-                                    modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .horizontalScroll(rememberScrollState())
+                                        .padding(bottom = 6.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     // Fill Type
@@ -401,11 +423,19 @@ fun EditPdfScreen(
                                                     lbl,
                                                     color = if (isSel) ScannerGreen else colors.textSecondary,
                                                     fontSize = 10.sp,
+                                                    maxLines = 1,
+                                                    softWrap = false,
                                                     modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp)
                                                 )
                                             }
                                         }
                                     }
+
+                                    VerticalDivider(
+                                        modifier = Modifier.height(18.dp),
+                                        thickness = 1.dp,
+                                        color = colors.cardBorder
+                                    )
 
                                     // Dash Style
                                     Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -425,6 +455,8 @@ fun EditPdfScreen(
                                                     lbl,
                                                     color = if (isSel) ScannerGreen else colors.textSecondary,
                                                     fontSize = 10.sp,
+                                                    maxLines = 1,
+                                                    softWrap = false,
                                                     modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp)
                                                 )
                                             }
@@ -444,17 +476,22 @@ fun EditPdfScreen(
                                 Color(0xFFFFFFFF)  // Pure White
                             )
 
-                            Row(
+                            Column(
                                 modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
-                                Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
                                     palette.forEach { c ->
                                         val isSel = selectedColor == c
                                         Box(
                                             modifier = Modifier
-                                                .size(24.dp)
+                                                .size(26.dp)
                                                 .clip(CircleShape)
                                                 .background(c)
                                                 .border(if (isSel) 2.5.dp else 1.dp, if (isSel) colors.textPrimary else colors.cardBorder, CircleShape)
@@ -463,22 +500,29 @@ fun EditPdfScreen(
                                     }
                                 }
 
-                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
                                     Text("Alpha", color = colors.textSecondary, fontSize = 10.sp)
                                     Slider(
                                         value = annotationOpacity,
                                         onValueChange = { annotationOpacity = it },
                                         valueRange = 0.1f..1.0f,
-                                        modifier = Modifier.width(62.dp),
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .height(28.dp),
                                         colors = SliderDefaults.colors(thumbColor = ScannerGreen, activeTrackColor = ScannerGreen)
                                     )
-                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Spacer(modifier = Modifier.width(8.dp))
                                     Text("Size", color = colors.textSecondary, fontSize = 10.sp)
                                     Slider(
                                         value = strokeWidthNorm * 1000f,
                                         onValueChange = { strokeWidthNorm = it / 1000f },
                                         valueRange = 2f..36f,
-                                        modifier = Modifier.width(68.dp),
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .height(28.dp),
                                         colors = SliderDefaults.colors(thumbColor = ScannerGreen, activeTrackColor = ScannerGreen)
                                     )
                                 }
@@ -491,8 +535,9 @@ fun EditPdfScreen(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(vertical = 8.dp, horizontal = 2.dp),
-                        horizontalArrangement = Arrangement.SpaceEvenly,
+                            .horizontalScroll(rememberScrollState())
+                            .padding(vertical = 8.dp, horizontal = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         StudioToolButton(icon = Icons.Outlined.PanTool, label = "Hand", isActive = activeTool == StudioTool.HAND) {
@@ -864,6 +909,7 @@ private fun StudioToolButton(
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = Modifier
+            .widthIn(min = 48.dp)
             .clip(RoundedCornerShape(8.dp))
             .background(if (isActive) ScannerGreen.copy(alpha = 0.22f) else Color.Transparent)
             .clickable(onClick = onClick)
@@ -879,6 +925,8 @@ private fun StudioToolButton(
         Text(
             text = label,
             fontSize = 10.sp,
+            maxLines = 1,
+            softWrap = false,
             color = if (isActive) ScannerGreen else colors.textSecondary,
             fontWeight = if (isActive) FontWeight.Bold else FontWeight.Normal
         )

@@ -515,8 +515,13 @@ fun CropScreen(
                                 text = "Crop (${currentIndex + 1} / ${resolvedItems.size})",
                                 color = colors.textPrimary,
                                 fontWeight = FontWeight.Bold,
-                                fontSize = 16.sp,
-                                modifier = Modifier.padding(horizontal = 6.dp)
+                                fontSize = 15.sp,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier
+                                    .weight(1f, fill = false)
+                                    .padding(horizontal = 4.dp)
                             )
                             IconButton(
                                 onClick = { switchToPage(currentIndex + 1) },
@@ -554,7 +559,8 @@ fun CropScreen(
                             disabledContainerColor = colors.surfaceSecondary
                         ),
                         shape = RoundedCornerShape(18.dp),
-                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp)
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                        modifier = Modifier.padding(end = 4.dp)
                     ) {
                         if (isSaving) {
                             CircularProgressIndicator(color = Color.White, modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
@@ -588,7 +594,7 @@ fun CropScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .navigationBarsPadding()
-                        .padding(vertical = 10.dp, horizontal = 12.dp),
+                        .padding(vertical = 10.dp, horizontal = 8.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -596,6 +602,7 @@ fun CropScreen(
                     CropBarButton(
                         icon = Icons.AutoMirrored.Filled.RotateLeft,
                         label = "Left",
+                        modifier = Modifier.weight(1f),
                         onClick = {
                             val baseRot = itemRotations[currentIndex] ?: currentItem?.rotationDegrees ?: 0
                             savedQuads.remove(currentIndex)
@@ -608,6 +615,7 @@ fun CropScreen(
                     CropBarButton(
                         icon = Icons.AutoMirrored.Filled.RotateRight,
                         label = "Right",
+                        modifier = Modifier.weight(1f),
                         onClick = {
                             val baseRot = itemRotations[currentIndex] ?: currentItem?.rotationDegrees ?: 0
                             savedQuads.remove(currentIndex)
@@ -620,6 +628,7 @@ fun CropScreen(
                     CropBarButton(
                         icon = Icons.Outlined.SelectAll,
                         label = "All",
+                        modifier = Modifier.weight(1f),
                         onClick = {
                             bitmap?.let { b ->
                                 val r = calculateImageFit(viewWidth, viewHeight, b.width, b.height)
@@ -637,6 +646,7 @@ fun CropScreen(
                     CropBarButton(
                         icon = Icons.Outlined.AutoFixHigh,
                         label = "Auto",
+                        modifier = Modifier.weight(1f),
                         onClick = {
                             bitmap?.let { b ->
                                 val r = calculateImageFit(viewWidth, viewHeight, b.width, b.height)
@@ -644,6 +654,8 @@ fun CropScreen(
                             }
                         }
                     )
+
+                    Spacer(modifier = Modifier.width(6.dp))
 
                     // Process Button
                     Box(
@@ -836,14 +848,15 @@ fun CropScreen(
 fun CropBarButton(
     icon: ImageVector,
     label: String,
+    modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
     val colors = ScannerTheme.colors
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
-        modifier = Modifier
+        modifier = modifier
             .clickable(onClick = onClick)
-            .padding(horizontal = 10.dp, vertical = 4.dp)
+            .padding(horizontal = 4.dp, vertical = 4.dp)
     ) {
         Icon(icon, contentDescription = label, tint = colors.textPrimary, modifier = Modifier.size(24.dp))
         Spacer(modifier = Modifier.height(4.dp))
@@ -853,6 +866,7 @@ fun CropBarButton(
             fontSize = 12.sp,
             fontWeight = FontWeight.Medium,
             maxLines = 1,
+            softWrap = false,
             overflow = TextOverflow.Ellipsis
         )
     }
